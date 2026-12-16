@@ -1,0 +1,16 @@
+name: feijian_core
+description: 非丨剪核心层：把各功能的参数变成 FFmpeg 命令和输出路径。纯 Dart，不依赖 Flutter，也不碰文件系统。
+publish_to: none
+version: 0.1.0
+resolution: workspace
+
+environment:
+  sdk: ^3.8.0
+
+dependencies:
+  characters: ^1.4.0
+  lpinyin: ^2.0.3
+  path: ^1.9.0
+
+dev_dependencies:
+  test: ^1.25.0

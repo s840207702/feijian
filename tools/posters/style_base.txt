@@ -1,0 +1,5 @@
+Background: completely uniform, flat, solid ultra-pale cool lavender-white (#FAF9FE) across the entire canvas, with zero vignette, zero gradients, zero borders, zero rounded corners, and zero floor grid.
+Materials (strictly 3): 1) smooth matte off-white ceramic (#F7F7FA) with soft rounded bevels for primary forms; 2) soft matte dark charcoal (#2E2B3A) for small accents and contrast anchors; 3) translucent frosted glass in deep saturated electric violet exactly #6200EE (rich royal violet, NOT pastel lilac, NOT pink), with crisp specular highlights on its rounded edges and a soft inner glow (#B48CFF), used as the single vibrant focal accent.
+Lighting: bright, airy, diffused overhead studio softbox lighting, soft ambient occlusion, gentle violet-tinted contact shadow directly beneath the objects. Premium, high-craft, tactile product-render quality with refined small details.
+Camera: subtle 3/4 elevated view, objects floating slightly.
+Strict exclusions: absolutely NO text, NO letters, NO numbers, NO file extension labels, NO play buttons, NO checkboxes, NO progress bars, NO UI elements, NO mascots or human characters, NO clutter, NO dark or neon cyberpunk look.

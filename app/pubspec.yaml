@@ -1,0 +1,52 @@
+name: feijian
+description: 非丨剪 —— 面向短视频创作的剪辑辅助工具（Windows / macOS / iOS / Android）。
+publish_to: 'none'
+version: 5.50.1+111
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.1
+  feijian_core:
+    path: ../packages/core
+  feijian_engine:
+    path: ../packages/engine
+  feijian_online:
+    path: ../packages/online
+  path: ^1.9.0
+  desktop_drop: ^0.8.0
+  file_picker: ^13.4.1
+  window_manager: ^0.7.1
+  url_launcher: ^6.3.3
+  nativeapi: ^0.6.2
+  archive: ^4.7.1
+  crypto: ^3.0.6
+  ffi: ^2.1.3
+  sherpa_onnx: ^2.0.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  image: ^4.13.1
+  integration_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  # 欢迎页底部的浪（显卡实时画）。
+  shaders:
+    - shaders/welcome_waves.frag
+  assets:
+    - assets/posters/
+    # 运镜页十种风格的预览（透明底循环动图，yunjing 小程序渲的）
+    - assets/yunjing/
+    - assets/icons/
+    - assets/brand/
+    - assets/platform/
+    # 本地语音识别的断句模型（silero-vad，MIT，630KB）；识别和标点模型第一次用时下载。
+    - assets/asr/

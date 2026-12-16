@@ -1,0 +1,16 @@
+name: feijian_online
+description: 非丨剪联网能力：各平台分享链接解析、视频下载（yt-dlp + 直链兜底）。纯 Dart（dart:io），不依赖 Flutter。
+publish_to: none
+version: 0.1.0
+resolution: workspace
+
+environment:
+  sdk: ^3.8.0
+
+dependencies:
+  feijian_core:
+    path: ../core
+  path: ^1.9.0
+
+dev_dependencies:
+  test: ^1.25.0

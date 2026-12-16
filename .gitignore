@@ -1,0 +1,14 @@
+# Dart / Flutter
+.dart_tool/
+build/
+.flutter-plugins-dependencies
+*.iml
+.idea/
+.DS_Store
+
+# 随包分发的 ffmpeg 二进制不进仓库，由 tools/prepare_ffmpeg_* 准备
+third_party/ffmpeg/*
+!third_party/ffmpeg/README.md
+third_party/yt-dlp/*
+!third_party/yt-dlp/README.md
+/dist/

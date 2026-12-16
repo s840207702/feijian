@@ -1,0 +1,1 @@
+Composition & safe zones: hero object group centered horizontally and slightly above the vertical midpoint, occupying about 50% of canvas width and 48% of canvas height. Keep the bottom 28%, top 14% and outer 20% left/right margins completely empty, showing only the clean #FAF9FE background.

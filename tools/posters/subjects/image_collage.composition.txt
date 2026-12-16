@@ -1,0 +1,1 @@
+Composition & safe zones: tall portrait canvas. The hero object group is centered horizontally with its center slightly above the vertical midpoint, occupying about 70% of canvas width and 60% of canvas height. Keep the top 17% and bottom 18% completely empty, showing only the clean #FAF9FE background.
