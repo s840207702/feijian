@@ -23,7 +23,19 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(bringToFront), name: AppDelegate.showWindow, object: Bundle.main.bundleURL.path,
+      suspensionBehavior: .deliverImmediately)
+
     super.awakeFromNib()
+  }
+
+  /// 用户又点了一次非剪的图标，系统却交给了后台那份：它转告过来，这里把窗口展开、放到最前。
+  @objc private func bringToFront() {
+    NSApp.unhide(nil)
+    if isMiniaturized { deminiaturize(nil) }
+    makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
   }
 
   /// 后台模式下窗口一直不露面。
