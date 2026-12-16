@@ -347,6 +347,7 @@ class FjTextBox extends StatefulWidget {
     this.autofocus = false,
     this.textAlign = TextAlign.start,
     this.fontSize = 12,
+    this.sidePadding,
   });
 
   final TextEditingController controller;
@@ -361,6 +362,9 @@ class FjTextBox extends StatefulWidget {
   final TextInputType? keyboardType;
   final bool autofocus;
   final TextAlign textAlign;
+
+  /// 文字左右的留白；不给时按样式（12 或 14）。窄框里填得下更多字时用小的。
+  final double? sidePadding;
 
   @override
   State<FjTextBox> createState() => _FjTextBoxState();
@@ -411,7 +415,9 @@ class _FjTextBoxState extends State<FjTextBox> {
         onTap: _focus.requestFocus,
         child: Container(
           height: widget.height,
-          padding: EdgeInsets.symmetric(horizontal: widget.style == FjTextBoxStyle.filled ? 14 : 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.sidePadding ?? (widget.style == FjTextBoxStyle.filled ? 14 : 12),
+          ),
           alignment: Alignment.centerLeft,
           decoration: BoxDecoration(
             color: bg,

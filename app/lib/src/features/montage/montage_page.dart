@@ -159,42 +159,59 @@ class MontagePageState extends State<MontagePage> {
                     ),
                   ],
                 ),
-                // 4.0 在 150% 下：时长一行 223（高 45），标签 139 宽，输入框 70×45 在 175，数量在 295。
+                // 左右两半各对着上面的方块（宽 180、间隔 41）：标签和输入框刚好撑满左边方块的宽度，数量在右边方块下面居中。
                 const SizedBox(height: 31),
                 SizedBox(
                   height: 45,
                   child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const SizedBox(width: 16),
                       SizedBox(
-                        width: 139,
+                        width: 180,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '单个视频时长',
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.visible,
+                                style: TextStyle(fontSize: pt(9), color: FjColors.text),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 64,
+                              child: FjTextBox(
+                                controller: _target,
+                                height: 40,
+                                fontSize: pt(9),
+                                textAlign: TextAlign.center,
+                                sidePadding: 5, // 放得下“120.5”
+                                hintText: '秒',
+                                onChanged: c.setTarget,
+                                onSubmitted: (_) => _start(),
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                // 只允许数字和一个小数点。
+                                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 41),
+                      SizedBox(
+                        width: 180,
                         child: Text(
-                          '单个视频时长：',
+                          // 穿插要先分析镜头、去掉废片段，实际条数可能少一两条。
+                          c.analyzing
+                              ? '分析镜头 ${((c.progress ?? 0) * 100).floor()}%'
+                              : '可合成数量：${c.mode == MontageMode.smart && c.count > 0 ? '约 ' : ''}${c.count}',
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                          textAlign: TextAlign.center,
                           style: TextStyle(fontSize: pt(9), color: FjColors.text),
                         ),
-                      ),
-                      const SizedBox(width: 20),
-                      SizedBox(
-                        width: 70,
-                        child: FjTextBox(
-                          controller: _target,
-                          height: 45,
-                          fontSize: pt(9),
-                          hintText: '秒',
-                          onChanged: c.setTarget,
-                          onSubmitted: (_) => _start(),
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          // 只允许数字和一个小数点。
-                          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],
-                        ),
-                      ),
-                      const SizedBox(width: 50),
-                      Text(
-                        // 穿插要先分析镜头、去掉废片段，实际条数可能少一两条。
-                        c.analyzing
-                            ? '分析镜头 ${((c.progress ?? 0) * 100).floor()}%'
-                            : '可合成数量：${c.mode == MontageMode.smart && c.count > 0 ? '约 ' : ''}${c.count}',
-                        style: TextStyle(fontSize: pt(9), color: FjColors.text),
                       ),
                     ],
                   ),
