@@ -80,7 +80,11 @@ class _UpdateDialog extends StatelessWidget {
               value: updater.percent / 100,
               left:
                   '${updater.received == 0 ? 0 : _mb(updater.received)} / ${_mb(updater.total)} MB'
-                  '${updater.slow ? '，太慢的话可以去网页用网盘下' : ''}',
+                  '${updater.slow
+                      ? '，太慢的话可以去网页用网盘下'
+                      : updater.usingFull
+                      ? '，改下完整安装包'
+                      : ''}',
               // 小包几秒就下完，接着要拼好、核对：别让人对着 100% 干等。
               right: updater.finishing ? '快好了' : '${updater.percent}%',
             ),

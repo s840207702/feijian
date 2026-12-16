@@ -67,7 +67,7 @@ class InstallTarget {
 /// 一键更新：下载新版 → 核对 → 解开放好 → 退出软件时换上（或者马上重新打开）。
 ///
 /// - 先下小包（只有改动过的文件，Windows 约 5 MB），没改动的从正在用的这份拷，拼成完整的新版；
-///   拼不出来（文件被改过、小包没了）就自动改下整个安装包。整包走付费加速每千次要几十块，小包一两块。
+///   拼不出来（文件被改过、小包没了）或者放小包的地方连不上，就自动改下 GitHub 上的整个安装包。整包走付费加速每千次要几十块，小包一两块。
 /// - 下载、解开都在旁边的文件夹里做，正在用的这份一点不碰；换的动作在软件退出以后才做，几次改名就完成。
 /// - 换到一半出错会把旧的放回去，并记下来，下次打开时说“没换成”。
 /// - Windows 由新版的 feijian.exe 自己来换（`windows/runner/update_apply.cpp`）：新版要是在这台电脑上打不开，
@@ -110,6 +110,7 @@ class AppUpdater extends ChangeNotifier {
 
   /// 正在下的那个有多大。
   int _size = 0;
+  bool _usingFull = false;
 
   /// 从开始下到现在；没在下时为 null。
   Stopwatch? _clock;
@@ -131,6 +132,9 @@ class AppUpdater extends ChangeNotifier {
 
   /// 下完了，正在拼、核对。
   bool get finishing => _phase == UpdatePhase.downloading && _size > 0 && _received >= _size;
+
+  /// 本来下小包，没成，正在改下整个的：窗口里说一声，不然大小突然从 5 MB 变成 80 MB 看不懂。
+  bool get usingFull => _phase == UpdatePhase.downloading && _usingFull;
 
   /// 下得太慢：窗口里提示可以去网页从网盘下。
   bool get slow => _phase == UpdatePhase.downloading && _slow;
@@ -232,6 +236,7 @@ class AppUpdater extends ChangeNotifier {
     _cancel = false;
     _received = 0;
     _size = total;
+    _usingFull = false;
     _set(UpdatePhase.downloading);
     try {
       final root = await _download(info);
@@ -250,18 +255,33 @@ class AppUpdater extends ChangeNotifier {
     }
   }
 
+  /// 小包连不上时，隔这么久再试一次。
+  @visibleForTesting
+  static Duration retryAfter = const Duration(seconds: 1);
+
   /// 先小包，小包不行再整个的；返回解好的新版的位置。
   Future<String> _download(UpdateInfo info) async {
     final full = info.package, version = info.latest;
     if (_patch case final patch?) {
+      Future<String> small() => _fetch(patch, version, (zip, dir) => _assemble(zip, target!.running, dir, version));
       try {
-        return await _fetch(patch, version, (zip, dir) => _assemble(zip, target!.running, dir, version));
+        try {
+          return await small();
+        } catch (e) {
+          // 闪断一下就换成大十几倍的整包不划算，再试一次；等到超时的已经等够久了，不再等。
+          if (!_offline(e) || e is TimeoutException) rethrow;
+          await Future<void>.delayed(retryAfter);
+          if (_cancel) throw const AsrDownloadCancelled();
+          return await small();
+        }
       } catch (e) {
-        // 网断了、磁盘满了，换成整个的也一样不行：直接说，重试还是先下小包。
-        if (e is AsrDownloadCancelled || _offline(e) || _diskFull(e)) rethrow;
-        _patchBad = true;
+        // 磁盘满了，换成整个的也一样不行。
+        if (e is AsrDownloadCancelled || _diskFull(e)) rethrow;
+        // 只是连不上的话，小包本身没问题：整包也没下成时，重试还是先下小包。
+        if (!_offline(e)) _patchBad = true;
         if (full == null) rethrow;
       }
+      _usingFull = true;
     }
     return _fetch(full!, version, _unpack);
   }

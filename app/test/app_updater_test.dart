@@ -29,6 +29,8 @@ void main() {
   // 小包：没有时只发整包。
   List<int>? patch;
   var patchStatus = 200, withFull = true;
+  // 小包那边断几次（连上就断，像服务器或者路上出了问题）。
+  var patchDrops = 0;
   var patchFrom = ['5.4.0', '5.5.0'];
   final asked = <String>[];
 
@@ -145,7 +147,9 @@ void main() {
     hold = null;
     patch = null;
     patchStatus = 200;
+    patchDrops = 0;
     withFull = true;
+    AppUpdater.retryAfter = const Duration(milliseconds: 50);
     patchFrom = ['5.4.0', '5.5.0'];
     asked.clear();
     app = await fakeApp(p.join(tmp.path, '装在 这里'), '旧');
@@ -166,6 +170,10 @@ void main() {
       } else {
         final small = req.uri.path == '/patch.zip';
         asked.add(small ? '小包' : '整包');
+        if (small && patchDrops > 0) {
+          patchDrops--;
+          return (await req.response.detachSocket(writeHeaders: false)).destroy();
+        }
         final body = small ? patch! : zip;
         req.response.statusCode = small ? patchStatus : status;
         req.response.contentLength = body.length;
@@ -315,7 +323,51 @@ void main() {
       old.dispose();
     });
 
-    test('下小包时断网：直接说，不去下整包；重试还是小包', () async {
+    test('小包那边闪断一下：再试一次就好，不下整包', () async {
+      patchDrops = 1;
+      updater = make(await checked());
+      await updater.start();
+      expect((updater.phase, asked.join(' ')), (UpdatePhase.ready, '小包 小包'));
+      expect(updater.received, patch!.length);
+    });
+
+    test('小包那边连不上：自动改下整包，窗口里说一声；下次还是先下小包', () async {
+      patchDrops = 2;
+      updater = make(await checked());
+      final full = <bool>{}, sizes = <int>{};
+      updater.addListener(() {
+        if (updater.phase != UpdatePhase.downloading) return;
+        full.add(updater.usingFull);
+        sizes.add(updater.total);
+      });
+      await updater.start();
+      expect((updater.phase, asked.join(' ')), (UpdatePhase.ready, '小包 小包 整包'), reason: updater.error);
+      expect(full, {false, true});
+      expect(sizes, {patch!.length, zip.length});
+      expect((updater.received, updater.usingFull), (zip.length, false));
+      final ready = jsonDecode(File(p.join(updater.staging.path, 'ready.json')).readAsStringSync()) as Map;
+      expect(markOf(p.normalize(p.join(updater.staging.path, ready['root'] as String))), '新');
+
+      asked.clear();
+      await updater.start();
+      expect((updater.phase, asked.join(' ')), (UpdatePhase.ready, '小包'));
+    });
+
+    test('小包那边连不上，等着再试时取消：马上停，不去下整包', () async {
+      AppUpdater.retryAfter = const Duration(milliseconds: 300);
+      patchDrops = 9;
+      updater = make(await checked());
+      final run = updater.start();
+      while (asked.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      updater.cancel();
+      await run;
+      expect((updater.phase, asked.join(' ')), (UpdatePhase.idle, '小包'));
+      expect(updater.staging.existsSync(), isFalse);
+    });
+
+    test('两边都连不上：说网络断了；重试还是先下小包', () async {
       hold = Completer();
       updater = make(await checked());
       final port = server.port, run = updater.start();
