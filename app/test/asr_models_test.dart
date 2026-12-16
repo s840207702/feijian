@@ -99,6 +99,21 @@ void main() {
     expect(File(p.join(tmp.path, 'asr', 'paraformer', 'model.int8.onnx.part')).existsSync(), isFalse);
   });
 
+  test('没有自己的地址时先去魔搭，再试别处', () async {
+    final hosts = <String>[];
+    final m = AsrModels(
+      root: p.join(tmp.path, 'asr'),
+      httpClient: () => HttpClient()
+        ..findProxy = (uri) {
+          hosts.add(uri.host);
+          return 'PROXY 127.0.0.1:1';
+        },
+    );
+    await expectLater(m.download(), throwsA(isA<AsrDownloadException>()));
+    // 标点的两个文件各试魔搭两家，再去 GitHub 拿压缩包，最后是魔搭上的原版。
+    expect(hosts, [for (var i = 0; i < 4; i++) 'modelscope.cn', 'github.com', 'modelscope.cn']);
+  });
+
   // 真的下载一遍（约 300MB），确认公开地址和校验值都还对。默认跳过：
   // FEIJIAN_LIVE=1 FEIJIAN_ASR_MODELS=/path/to/models/asr-v1 flutter test test/asr_models_test.dart
   test(

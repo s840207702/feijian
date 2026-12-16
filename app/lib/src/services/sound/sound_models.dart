@@ -68,7 +68,7 @@ class SoundModels {
   final SoundModelFile _separate;
 
   /// sherpa-onnx 用的 Voc_FT 就是 UVR 官方发布的原文件，末尾多了 305 个字节的说明信息（采样率、窗长这些；
-  /// 2026-12-12 逐字节比对过）。sherpa-onnx 转好的版本只有 GitHub 上有，国内常常下不动；原版在 HuggingFace
+  /// 2026-12-12 逐字节比对过）。sherpa-onnx 转好的版本在魔搭和 GitHub 上有，GitHub 国内常常下不动；原版在 HuggingFace
   /// 的镜像上有人放了。所以两种都收：下到原版就自己把说明信息补上，补完的文件和转好的版本一模一样（校验值相同）。
   @visibleForTesting
   static const vocFt = SoundModelFile(
@@ -94,6 +94,8 @@ class SoundModels {
       ],
     ),
     urls: [
+      // sherpa-onnx 团队自己在魔搭上放的，文件在国内；降噪那个魔搭上没有。
+      'https://modelscope.cn/models/k2-fsa/sherpa-onnx-models/resolve/master/source-separation-models/UVR-MDX-NET-Voc_FT.onnx',
       'https://hf-mirror.com/Politrees/UVR_resources/resolve/main/models/MDXNet/UVR-MDX-NET-Voc_FT.onnx',
       'https://hf-mirror.com/masszhou/mdxnet/resolve/main/UVR-MDX-NET-Voc_FT.onnx',
       'https://huggingface.co/Politrees/UVR_resources/resolve/main/models/MDXNet/UVR-MDX-NET-Voc_FT.onnx',

@@ -17,7 +17,9 @@ export '../model_fetch.dart' show AsrDownloadCancelled, AsrDownloadException;
 /// * 断句：silero-vad（MIT），630KB，随包带着（assets/asr/）。
 ///
 /// 每个文件下载完都核对 SHA-256，对不上就删掉重下，不会用到坏文件或被替换过的文件。
-/// 下载地址按顺序试：国内镜像在前。以后放到自己网站上时，把地址加在每组最前面即可。
+/// 下载地址按顺序试，魔搭（ModelScope，文件在国内）在前；hf-mirror 会把大文件转到
+/// HuggingFace 在国外的服务器（2026-12-16 从代理出去看到的，国内直连没试过）。
+/// 魔搭上的是几个网友从 sherpa-onnx 原样搬来的，随时可能删，所以各列两家，后面接着原来的地址。
 class AsrModels {
   AsrModels({String? root, HttpClient Function()? httpClient, this.mirrors = const []})
     : root = root ?? p.join(p.dirname(AppSettings.instance.file.path), 'models', 'asr-v1'),
@@ -42,8 +44,8 @@ class AsrModels {
 
   static const _punctTarBytes = 64717756;
 
-  /// 下载的总大小（给用户看的“约 305MB”）。
-  static const downloadBytes = 243371218 + 75756 + _punctTarBytes;
+  /// 下载的总大小（给用户看的“约 308MB”）。
+  static const downloadBytes = 243371218 + 75756 + 75519198 + 4207480;
   static String get downloadLabel => '约 ${(downloadBytes / 1024 / 1024).round()}MB';
 
   /// 都下好了（只看文件在、大小对；哈希在下载时核对过）。
@@ -53,6 +55,14 @@ class AsrModels {
   static const _punctTar =
       'https://github.com/k2-fsa/sherpa-onnx/releases/download/punctuation-models/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8.tar.bz2';
   static const _punctTarDir = 'sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8';
+  static const _msParaformer = [
+    'https://modelscope.cn/models/HZZSCIENCE/sherpa-onnx-paraformer-zh-2023-09-14/resolve/master',
+    'https://modelscope.cn/models/xnnehang/sherpa-onnx-paraformer-zh-2023-09-14/resolve/master',
+  ];
+  static const _msPunctInt8 = [
+    'https://modelscope.cn/models/xuvisa/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727/resolve/master',
+    'https://modelscope.cn/models/ranger810/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8/resolve/master',
+  ];
   static const _msPunct =
       'https://modelscope.cn/models/csukuangfj/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12/resolve/master';
 
@@ -61,6 +71,7 @@ class AsrModels {
       'paraformer/model.int8.onnx',
       sizes: {243371218: 'f36a0433bcf096bd6d6f11b80a3ac8bed110bdca632fe0d731df8d1a84475945'},
       urls: [
+        for (final m in _msParaformer) '$m/model.int8.onnx',
         'https://hf-mirror.com/$_hfParaformer/model.int8.onnx',
         'https://huggingface.co/$_hfParaformer/model.int8.onnx',
       ],
@@ -68,21 +79,27 @@ class AsrModels {
     _ModelFile(
       'paraformer/tokens.txt',
       sizes: {75756: '59aba8873a2ed1e122c25fee421e25f283b63290efbde85c1f01a853d83cb6e6'},
-      urls: ['https://hf-mirror.com/$_hfParaformer/tokens.txt', 'https://huggingface.co/$_hfParaformer/tokens.txt'],
+      urls: [
+        for (final m in _msParaformer) '$m/tokens.txt',
+        'https://hf-mirror.com/$_hfParaformer/tokens.txt',
+        'https://huggingface.co/$_hfParaformer/tokens.txt',
+      ],
     ),
-    // 标点模型：GitHub 上有 int8 版（压缩包），ModelScope 上只有原版（281MB）。先试小的。
+    // 标点模型：先试魔搭上的 int8 版，再试 GitHub 上的（压缩包），最后才是魔搭上的原版（281MB）。
     _ModelFile(
       'punct/model.onnx',
       sizes: {
         75519198: '65a3fb9f5ad7bfb96bf69e0dc4481df97f6ee60513c1d94ce981ba6effd524b1',
         294372519: 'e93593a6dbd69a07f8734ef269dbe861a379755f8d1c8354719432116f2c44bd',
       },
+      first: [for (final m in _msPunctInt8) '$m/model.int8.onnx'],
       tar: (url: _punctTar, member: '$_punctTarDir/model.int8.onnx'),
       urls: ['$_msPunct/model.onnx'],
     ),
     _ModelFile(
       'punct/tokens.json',
       sizes: {4207480: 'c960ab87bccea4aa15cf49a59f71973c2c330b46668048cd8da253749ec71ee3'},
+      first: [for (final m in _msPunctInt8) '$m/tokens.json'],
       tar: (url: _punctTar, member: '$_punctTarDir/tokens.json'),
       urls: ['$_msPunct/tokens.json'],
     ),
@@ -108,36 +125,27 @@ class AsrModels {
         if (!f.matchesSize(p.join(root, f.path))) f,
     ];
     if (missing.isEmpty) return;
-    var total = 0;
-    final tars = <String>{};
-    for (final f in missing) {
-      if (f.tar == null) {
-        total += f.sizes.keys.first;
-      } else if (tars.add(f.tar!.url)) {
-        total += _punctTarBytes;
-      }
-    }
+    var total = missing.fold(0, (sum, f) => sum + f.sizes.keys.first);
     var done = 0;
     void report(int n) => onProgress?.call(done + n, total);
     // 每个文件试过的地址和失败原因，全失败时一起告诉用户。
     final tried = <_ModelFile, List<String>>{};
 
     // 1. 优先的地址
-    if (mirrors.isNotEmpty) {
-      for (final f in missing) {
-        final urls = [for (final m in mirrors) '${m.replaceFirst(RegExp(r'/+$'), '')}/${f.path}'];
-        final errors = await _tryUrls(f, urls, report, cancel);
-        if (errors == null) {
-          done += f.sizes.keys.first;
-        } else {
-          tried[f] = errors;
-        }
+    for (final f in missing) {
+      final urls = [for (final m in mirrors) '${m.replaceFirst(RegExp(r'/+$'), '')}/${f.path}', ...f.first];
+      if (urls.isEmpty) continue;
+      final errors = await _tryUrls(f, urls, report, cancel);
+      if (errors == null) {
+        done += f.sizes.keys.first;
+      } else {
+        tried[f] = errors;
       }
-      missing = [
-        for (final f in missing)
-          if (!f.matchesSize(p.join(root, f.path))) f,
-      ];
     }
+    missing = [
+      for (final f in missing)
+        if (!f.matchesSize(p.join(root, f.path))) f,
+    ];
 
     // 2. 同一个压缩包里的文件一起解出来；压缩包下不来（比如国内连不上 GitHub）就改用单个文件的地址。
     final byTar = <String, List<_ModelFile>>{};
@@ -145,6 +153,7 @@ class AsrModels {
       if (f.tar != null) (byTar[f.tar!.url] ??= []).add(f);
     }
     for (final entry in byTar.entries) {
+      total += _punctTarBytes - entry.value.fold(0, (sum, f) => sum + f.sizes.keys.first);
       final ok = await _fromTar(entry.key, entry.value, report, cancel);
       done += _punctTarBytes;
       if (!ok) {
@@ -261,7 +270,7 @@ class AsrModels {
 }
 
 class _ModelFile {
-  _ModelFile(this.path, {required this.sizes, this.urls = const [], this.tar});
+  _ModelFile(this.path, {required this.sizes, this.urls = const [], this.first = const [], this.tar});
 
   /// 模型目录下的相对路径。
   final String path;
@@ -269,6 +278,9 @@ class _ModelFile {
   /// 可接受的“大小 → SHA-256”（标点模型有 int8 和原版两种）。
   final Map<int, String> sizes;
   final List<String> urls;
+
+  /// 有压缩包的文件：比压缩包更先试的单个文件地址；[urls] 是压缩包也不行时用的。
+  final List<String> first;
   final ({String url, String member})? tar;
 
   bool matchesSize(String file) {
