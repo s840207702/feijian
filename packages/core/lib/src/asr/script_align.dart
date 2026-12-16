@@ -404,7 +404,7 @@ List<_Op> _alignGap(List<_Unit> a, List<_Unit> b, int a0, int a1, int b0, int b1
 
 int _subCost(_Unit x, _Unit y) {
   if (x.key == y.key) return 0;
-  if (x.latin || y.latin) return x.latin && y.latin && _similar(x.key, y.key) >= 0.6 ? 1 : 3;
+  if (x.latin || y.latin) return x.latin && y.latin && spellingSimilarity(x.key, y.key) >= 0.6 ? 1 : 3;
   return _samePinyin(x.key, y.key) ? 1 : 3;
 }
 
@@ -415,7 +415,7 @@ int _subCost(_Unit x, _Unit y) {
 final _pinyinCache = <String, String>{};
 
 /// 一个汉字的读音（不带声调，平翘舌、前后鼻音、n/l 归成一样的）。
-String _pinyin(String ch) => _pinyinCache[ch] ??= () {
+String loosePinyin(String ch) => _pinyinCache[ch] ??= () {
   var py = PinyinHelper.getPinyinE(ch, defPinyin: ch, format: PinyinFormat.WITHOUT_TONE).toLowerCase();
   py = py.replaceFirst(RegExp(r'^zh'), 'z').replaceFirst(RegExp(r'^ch'), 'c').replaceFirst(RegExp(r'^sh'), 's');
   py = py.replaceFirst(RegExp(r'^n'), 'l');
@@ -423,10 +423,11 @@ String _pinyin(String ch) => _pinyinCache[ch] ??= () {
   return py;
 }();
 
-bool _samePinyin(String x, String y) => x != y && _cjk.hasMatch(x) && _cjk.hasMatch(y) && _pinyin(x) == _pinyin(y);
+bool _samePinyin(String x, String y) =>
+    x != y && _cjk.hasMatch(x) && _cjk.hasMatch(y) && loosePinyin(x) == loosePinyin(y);
 
 /// 两个英文串有多像（0～1）。
-double _similar(String x, String y) {
+double spellingSimilarity(String x, String y) {
   if (x.isEmpty || y.isEmpty) return 0;
   final prev = List<int>.generate(y.length + 1, (j) => j), cur = List<int>.filled(y.length + 1, 0);
   for (var i = 1; i <= x.length; i++) {
@@ -449,6 +450,6 @@ bool _termFix(List<_Unit> asr, List<_Unit> script) {
   final term = script.firstWhere((u) => u.latin).key;
   if (RegExp(r'^[0-9.%]+$').hasMatch(term)) return false; // 数字不同：说的和写的不是一个数，不改
   final heard = asr.where((u) => u.latin).map((u) => u.key).join();
-  if (heard.isNotEmpty) return _similar(heard, term) >= 0.6;
+  if (heard.isNotEmpty) return spellingSimilarity(heard, term) >= 0.6;
   return false;
 }

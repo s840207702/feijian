@@ -1,7 +1,7 @@
 name: feijian
 description: 非丨剪 —— 面向短视频创作的剪辑辅助工具（Windows / macOS / iOS / Android）。
 publish_to: 'none'
-version: 5.51.1+113
+version: 5.52.0+114
 resolution: workspace
 
 environment:

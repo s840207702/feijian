@@ -131,7 +131,9 @@ void main() {
   }
 
   AppUpdater make(AppUpdate u, {InstallTarget? target}) =>
-      AppUpdater(u, target: target ?? InstallTarget(app), staging: Directory(p.join(tmp.path, '放新版')));
+      AppUpdater(u, target: target ?? InstallTarget(app), staging: Directory(p.join(tmp.path, '放新版')))
+        // 开发机上真开着的那几份不要动。
+        ..dismissAgents = () async {};
 
   setUpAll(() => HttpOverrides.global = null);
 

@@ -5,12 +5,14 @@ import 'package:feijian/src/app.dart';
 import 'package:feijian/src/features/filter/filter_controller.dart';
 import 'package:feijian/src/features/filter/filter_page.dart';
 import 'package:feijian/src/services/app_settings.dart';
+import 'package:feijian/src/services/asr/asr_models.dart';
 import 'package:feijian/src/services/desktop_paths.dart';
 import 'package:feijian/src/services/desktop_window.dart';
 import 'package:feijian/src/services/engine_service.dart';
 import 'package:feijian_core/feijian_core.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/widgets.dart' show ValueKey;
+import 'package:feijian/src/widgets/fj_widgets.dart' show FjToggle;
+import 'package:flutter/widgets.dart' show Navigator, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as p;
@@ -19,7 +21,12 @@ import 'package:path/path.dart' as p;
 /// 批量里夹一个分不出停顿的文件，面板上写出来、跳过。每一步截图。
 ///
 /// flutter test integration_test/filter_e2e_test.dart -d macos --dart-define=FEIJIAN_E2E_OUT=/path/to/output_dir
+///
+/// 再给一条有说错重来的真口播（--dart-define=FEIJIAN_E2E_VOICE=/path/to/口播.mp4
+/// --dart-define=FEIJIAN_E2E_ASR=识别模型目录），就接着验去口误。
 const _out = String.fromEnvironment('FEIJIAN_E2E_OUT');
+const _voice = String.fromEnvironment('FEIJIAN_E2E_VOICE');
+const _models = String.fromEnvironment('FEIJIAN_E2E_ASR');
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -142,5 +149,41 @@ void main() {
       unorderedEquals(['片段1_紧凑.mp4', '片段2_紧凑.mp4']),
     );
     await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    if (_voice.isEmpty) return;
+    AsrModels.instance = AsrModels(root: _models);
+    expect(AsrModels.instance.ready, isTrue, reason: '模型目录不完整：$_models');
+
+    // 去口误：打开开关就听，听完写找到几处、时长跟着变；点“看看”能留下一处；剪完再拖进来，开关还开着。
+    done = false;
+    page.debugHandlePaths([_voice]).whenComplete(() => done = true);
+    await until(() => refined.evaluate().isNotEmpty);
+    await shot('filter_8_retakes_off');
+    final toggle = find.descendant(of: find.byKey(const ValueKey('filter-retakes')), matching: find.byType(FjToggle));
+    await tester.tap(toggle);
+    await until(() => c.listening && c.listenProgress > 0.1);
+    await shotNow('filter_9_listening');
+    await until(() => !c.listening);
+    await shot('filter_10_retakes_found');
+    await tester.tap(find.byKey(const ValueKey('filter-retakes-list')));
+    await shot('filter_11_list');
+    await tester.tap(find.byType(FjToggle).at(1));
+    await shot('filter_12_spared');
+    await tester.tap(find.byType(FjToggle).at(1));
+    await tester.tap(find.text('好了'));
+    await tester.pumpAndSettle();
+    await tester.tap(refined);
+    await until(() => done);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    done = false;
+    page.debugHandlePaths([_voice]).whenComplete(() => done = true);
+    await until(() => refined.evaluate().isNotEmpty);
+    await until(() => c.listening);
+    await until(() => !c.listening);
+    expect(find.byKey(const ValueKey('filter-retakes-list')), findsOneWidget, reason: '记住了开着');
+    Navigator.of(tester.element(refined)).pop();
+    await until(() => done);
+    await tester.pump(const Duration(seconds: 1));
   }, timeout: const Timeout(Duration(minutes: 5)));
 }

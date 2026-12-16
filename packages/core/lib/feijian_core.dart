@@ -12,6 +12,7 @@ export 'src/asr/word_table.dart';
 export 'src/convert/convert.dart';
 export 'src/edit/transcript.dart';
 export 'src/filter/filter.dart';
+export 'src/filter/retake.dart';
 export 'src/gaihua/gaihua.dart';
 export 'src/llm_message.dart';
 export 'src/media_formats.dart';

@@ -412,6 +412,42 @@ class FjOptionRow extends StatelessWidget {
   }
 }
 
+/// 选项行右边的小按钮（白底细边）。
+class FjRowButton extends StatelessWidget {
+  const FjRowButton({super.key, required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          onPanStart: (_) {},
+          child: Container(
+            height: 30,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: FjInk.line),
+            ),
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: FjInk.title),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 分段选择：浅灰槽里一组选项，选中项白底浮起。
 class FjSegmented<T> extends StatelessWidget {
   const FjSegmented({

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:feijian/src/features/filter/filter_controller.dart';
 import 'package:feijian/src/services/app_settings.dart';
+import 'package:feijian/src/services/asr/local_asr.dart';
 import 'package:feijian/src/services/engine_service.dart';
 import 'package:feijian_core/feijian_core.dart';
 import 'package:feijian_engine/feijian_engine.dart';
@@ -289,5 +290,94 @@ void main() {
     for (final r in first.results) {
       expect(File(r.output).existsSync(), isTrue);
     }
+  });
+
+  group('去口误', () {
+    /// 假的听写：0~1.5 秒说“今天我们来聊剪辑”，3~4.5 秒从头又说了一遍，5.2 秒说了别的。
+    Transcript heard() {
+      TranscriptLine line(int no, double start, String text) => TranscriptLine(
+        no: no,
+        start: start,
+        end: start + text.length * 0.18,
+        text: text,
+        words: [
+          for (final (i, ch) in text.split('').indexed) TranscriptWord(start + i * 0.18, start + i * 0.18 + 0.18, ch),
+        ],
+      );
+      return Transcript([line(1, 0.02, '今天我们来聊剪辑'), line(2, 3.02, '今天我们来聊剪辑'), line(3, 5.22, '好了')], duration: 6);
+    }
+
+    late int listened;
+    FilterController hearing(Future<Transcript> Function(bool Function() cancelled) answer) {
+      listened = 0;
+      return controller = FilterController(
+        EngineService.withExecutor(executor),
+        workDir: Directory(p.join(tmp.path, 'work')),
+        outputBase: () => place,
+        transcriber: (pcm, {required duration, onProgress, isCancelled}) {
+          listened++;
+          expect(File(pcm).lengthSync() / 2 / 16000, closeTo(duration, 0.1), reason: '听的是 16k 单声道');
+          onProgress?.call(0.5);
+          return answer(isCancelled!);
+        },
+      );
+    }
+
+    test('听过之后连说错的前一遍一起剪；单独留下一处、整个关掉都能改回来', () async {
+      if (skip != null) return markTestSkipped(skip!);
+      final c = hearing((_) async => heard());
+      final v = await media('口误.mp4');
+      final scan = (await c.scan([v]))!;
+      final plain = scan.result(FilterMode.refined);
+      expect(scan.listened, isFalse);
+
+      scan.dropRetakes = true;
+      expect(await c.listen(scan), isTrue);
+      expect(c.busy, isFalse);
+      expect(Directory(p.join(tmp.path, 'work')).listSync(), isEmpty, reason: '听完，临时文件已清理');
+      expect((scan.listened, scan.retakeCount, scan.droppedCount), (true, 1, 1));
+      final cut = scan.result(FilterMode.refined);
+      expect(plain - cut, closeTo(1.6, 0.3), reason: '第一遍那 1.5 秒也没了');
+      expect(scan.worth(FilterMode.steady), isTrue);
+
+      final item = scan.items.single, retake = item.retakes!.single;
+      scan.spare(item, retake, true);
+      expect((scan.droppedCount, scan.result(FilterMode.refined)), (0, plain));
+      scan.spare(item, retake, false);
+      scan.dropRetakes = false;
+      expect(scan.result(FilterMode.refined), plain);
+      scan.dropRetakes = true;
+      expect(await c.listen(scan), isTrue);
+      expect(listened, 1, reason: '听过的不重听');
+
+      final r = (await c.run(scan, FilterMode.refined)).results.single;
+      expect(r.processedSeconds, closeTo(cut, 0.15));
+      final probe = await executor.probe(r.output);
+      expect(probe.duration!.inMilliseconds / 1000, closeTo(r.processedSeconds, 0.15));
+    });
+
+    test('听的时候可以停；听不成时说清楚原因', () async {
+      if (skip != null) return markTestSkipped(skip!);
+      final v = await media('停听.mp4');
+      var c = hearing((cancelled) async {
+        while (!cancelled()) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        throw AsrCancelled();
+      });
+      var scan = (await c.scan([v]))!..dropRetakes = true;
+      final listening = c.listen(scan);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(c.listening && c.busy, isTrue);
+      c.cancel();
+      expect(await listening, isFalse);
+      expect((c.busy, scan.listened), (false, false));
+      c.dispose();
+
+      c = hearing((_) async => throw AsrModelsMissing());
+      scan = (await c.scan([v]))!..dropRetakes = true;
+      await expectLater(c.listen(scan), throwsA(isA<FilterException>()));
+      expect(c.busy, isFalse);
+    });
   });
 }

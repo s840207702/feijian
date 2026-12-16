@@ -8,6 +8,7 @@ import 'package:feijian_core/feijian_core.dart' show compareVersions;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../agent/agent_presence.dart';
 import 'app_update.dart';
 import 'model_fetch.dart';
 import 'update_patch.dart';
@@ -91,6 +92,10 @@ class AppUpdater extends ChangeNotifier {
   /// 等哪个进程退出后再换；测试里换成别的。
   @visibleForTesting
   int oldPid = pid;
+
+  /// 换之前让后台给 AI 用的、闲着的那几份先退出，不然会当成还有窗口开着；测试里换成不动真的。
+  @visibleForTesting
+  Future<void> Function() dismissAgents = AgentPresence.dismissIdle;
 
   UpdatePhase _phase = UpdatePhase.idle;
   int _received = 0;
@@ -386,6 +391,7 @@ class AppUpdater extends ChangeNotifier {
     if (_phase != UpdatePhase.ready || staged == null || to == null) return false;
     if (_launched) return true;
     final reopen = _reopen ? '1' : '0';
+    await dismissAgents();
     try {
       if (Platform.isWindows) {
         await Process.start(

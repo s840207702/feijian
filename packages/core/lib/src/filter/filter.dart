@@ -198,7 +198,7 @@ FilterLevels filterLevels(List<double> rms) {
 }
 
 /// [lo, hi] 秒里音量最小的一帧的时间；一样安静时取离 [fallback] 近的。
-double _quietest(List<double> rms, double hop, double lo, double hi, double fallback) {
+double quietestFrame(List<double> rms, double hop, double lo, double hi, double fallback) {
   if (hi <= lo || rms.isEmpty) return fallback;
   final a = (lo / hop).ceil().clamp(0, rms.length - 1), b = (hi / hop).floor().clamp(0, rms.length - 1);
   if (b < a) return fallback;
@@ -268,8 +268,8 @@ List<VoiceSegment> detectVoiceSegments(
     var ts = math.max(0.0, time(startIdx) - mode.headPadding);
     var te = math.min(totalDuration, time(endIdx) + mode.tailPadding);
     // 切口往外挪到附近最安静的一帧（只往空白那边挪，说话的部分只多不少）。
-    ts = _quietest(rms, hop / sampleRate, math.max(0.0, ts - _snap), ts, ts);
-    te = _quietest(rms, hop / sampleRate, te, math.min(totalDuration, te + _snap), te);
+    ts = quietestFrame(rms, hop / sampleRate, math.max(0.0, ts - _snap), ts, ts);
+    te = quietestFrame(rms, hop / sampleRate, te, math.min(totalDuration, te + _snap), te);
     if (te - ts >= 0.03) result.add((ts, te));
   }
   if (result.isEmpty) return [];

@@ -114,7 +114,7 @@ class _ProofreadDialogState extends State<_ProofreadDialog> {
               icon: Icons.memory_rounded,
               title: 'AI 模型',
               hint: _model?.label ?? '还没有设置',
-              trailing: _LinkButton(label: _model == null ? '去设置' : '更换', onTap: _pickModel),
+              trailing: FjRowButton(label: _model == null ? '去设置' : '更换', onTap: _pickModel),
             ),
           ],
         ),
@@ -123,42 +123,6 @@ class _ProofreadDialogState extends State<_ProofreadDialog> {
           FjAction('保存', _save),
         ]),
       ],
-    );
-  }
-}
-
-/// 选项行右边的小按钮（白底细边）。
-class _LinkButton extends StatelessWidget {
-  const _LinkButton({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: onTap,
-          onPanStart: (_) {},
-          child: Container(
-            height: 30,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: FjInk.line),
-            ),
-            child: Text(
-              label,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: FjInk.title),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

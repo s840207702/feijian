@@ -76,13 +76,14 @@ class FilterPageState extends State<FilterPage> {
       );
       return;
     }
-    if (!FilterMode.values.any(scan.worth)) {
+    // 没有停顿也可能有说错重来的：去口误开着时照样打开面板。
+    if (!FilterMode.values.any(scan.worth) && !FilterController.retakesOn) {
       showToast(context, usable.length == 1 ? '几乎没有停顿，不用剪' : '这些文件都几乎没有停顿，不用剪');
       return;
     }
     await Thumbnails.waitFor(Future.wait([early, Thumbnails.instance.prepare(context, files.take(6))]));
     if (!mounted) return;
-    final mode = await showFilterDialog(context, scan, last: FilterController.lastMode);
+    final mode = await showFilterDialog(context, scan, controller: c, last: FilterController.lastMode);
     if (mode == null || !mounted) return;
     final FilterOutcome outcome;
     try {
@@ -132,20 +133,22 @@ class FilterPageState extends State<FilterPage> {
       listenable: _controller,
       builder: (context, _) {
         final c = _controller;
+        // 听口误时面板开着，进度写在面板上，后面的海报不变。
+        final working = c.scanning || c.running;
         return Padding(
           padding: const EdgeInsets.all(5),
           child: PosterDropZone(
             poster: 'assets/posters/filter_1.webp',
             enabled: widget.engine.isAvailable,
             disabledText: widget.engine.unavailableReason,
-            busy: c.busy,
+            busy: working,
             busyText: c.status,
             onPaths: _handle,
             onTap: isDesktop ? null : _pickFiles,
             // 处理时底部是停止按钮，提示先收起来。
-            hint: c.busy ? null : (isDesktop ? '拖入视频或音频，去掉说话之间的停顿' : '点击选择视频或音频'),
+            hint: working ? null : (isDesktop ? '拖入视频或音频，去掉说话之间的停顿' : '点击选择视频或音频'),
             overlay: [
-              if (c.busy)
+              if (working)
                 Positioned(
                   left: 0,
                   right: 0,

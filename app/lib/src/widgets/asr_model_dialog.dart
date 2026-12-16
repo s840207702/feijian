@@ -6,13 +6,13 @@ import '../theme.dart';
 import 'fj_dialog.dart';
 
 /// 识别前确认模型已下载：已下载直接返回 true；没有就弹框说明并下载，下完返回 true，用户取消返回 false。
-Future<bool> ensureAsrModels(BuildContext context, {AsrModels? models}) async {
+Future<bool> ensureAsrModels(BuildContext context, {AsrModels? models, String? body}) async {
   final m = models ?? AsrModels.instance;
   if (m.ready) return true;
   return showModelDownloadDialog(
     context,
     title: '下载语音识别模型',
-    body: '字幕在这台电脑上识别，声音不会上传。第一次使用要先下载识别模型，之后不用联网、不限次数。',
+    body: body ?? '字幕在这台电脑上识别，声音不会上传。第一次使用要先下载识别模型，之后不用联网、不限次数。',
     note: '大小${AsrModels.downloadLabel}。用的是阿里达摩院开源的 Paraformer 中文识别和标点模型。',
     totalBytes: AsrModels.downloadBytes,
     download: m.download,

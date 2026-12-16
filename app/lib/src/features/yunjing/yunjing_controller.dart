@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:feijian_engine/feijian_engine.dart';
@@ -419,6 +420,24 @@ class YunjingController extends ChangeNotifier {
       });
     }
     plan['focus'] = list;
+    await _refresh(retime: true);
+  }
+
+  /// 截图要看的几处整个换成 [boxes]（`[左, 上, 宽, 高]`，0～1，按顺序看）：AI 调用时由它说看哪里。
+  /// 先 [load] 好；录屏的重点跟着操作走，不能换。
+  Future<void> setFocus(List<List<double>> boxes) async {
+    final plan = _plan;
+    if (plan == null || !canEditFocus) return;
+    plan['focus'] = [
+      for (final [x, y, w, h] in boxes)
+        {
+          't': 0,
+          'u': _r(x + w / 2),
+          'v': _r(y + h / 2),
+          'zoom': _r((1 / (math.max(w, h) * 1.35)).clamp(1.15, 2.4)),
+          'box': [_r(x), _r(y), _r(w), _r(h)],
+        },
+    ];
     await _refresh(retime: true);
   }
 

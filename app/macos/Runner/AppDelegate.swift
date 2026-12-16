@@ -3,8 +3,23 @@ import FlutterMacOS
 
 @main
 class AppDelegate: FlutterAppDelegate {
+  /// AI 在后台调用非剪时（`--mcp`、`--call`、`--tools`，见 app/lib/src/agent/）：不开窗口、不进程序坞、不抢焦点。
+  static let headless = CommandLine.arguments.dropFirst().contains { ["--mcp", "--call", "--tools"].contains($0) }
+
+  private static var activity: NSObjectProtocol?
+
+  static func main() {
+    if headless {
+      NSApplication.shared.setActivationPolicy(.prohibited)
+      // 没有窗口的程序会被系统放慢，干活时要照常快。
+      activity = ProcessInfo.processInfo.beginActivity(
+        options: .userInitiatedAllowingIdleSystemSleep, reason: "AI 调用非剪")
+    }
+    _ = NSApplicationMain(CommandLine.argc, CommandLine.unsafeArgv)
+  }
+
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-    return true
+    return !AppDelegate.headless
   }
 
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {

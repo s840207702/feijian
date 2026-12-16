@@ -11,13 +11,14 @@ import 'package:path/path.dart' as p;
 
 import '../../services/app_progress.dart';
 import '../../services/app_settings.dart';
+import '../../services/asr/local_asr.dart';
 import '../../services/batch_watch.dart';
 import '../../services/desktop_paths.dart';
 import '../../services/engine_service.dart';
 
 /// 某个模式下一个文件怎么剪：留哪些段、剪完多长。
 class FilterPlan {
-  FilterPlan(this.segments, this.duration, this.mode)
+  FilterPlan(this.segments, this.duration, this.mode, {this.retakes = 0})
     : estimated = segments.isEmpty ? duration : estimateFilteredDuration(segments, duration, mode),
       removedCount = segments.isEmpty ? 0 : countRemovedSegments(segments, duration);
 
@@ -31,10 +32,14 @@ class FilterPlan {
   /// 剪掉几处。
   final int removedCount;
 
+  /// 其中几处是说错重来的。
+  final int retakes;
+
   double get removedSeconds => duration - estimated;
 
-  /// 值得剪：剪掉不到半秒、或者不到 1% 且不到 3 秒（1 小时的录音里 30 秒的空白也值得剪）时不剪。
+  /// 值得剪：剪掉不到半秒、或者不到 1% 且不到 3 秒（1 小时的录音里 30 秒的空白也值得剪）时不剪。有说错重来的一定剪。
   bool get worth {
+    if (retakes > 0 && segments.isNotEmpty) return true;
     final reduction = duration > 0 ? removedSeconds / duration * 100 : 0.0;
     return segments.isNotEmpty && !(removedSeconds < 0.5 || (reduction < 1.0 && removedSeconds < 3.0));
   }
@@ -89,15 +94,44 @@ class FilterItem {
 
   static const unclearShort = '分不出停顿';
 
+  /// 说错重来的地方（去口误用）；还没听过时为 null。
+  List<Retake>? get retakes => _retakes;
+  List<Retake>? _retakes;
+
+  /// 找出来了、但自己点了“留着”的。
+  final Set<Retake> _spared = {};
+  bool _dropRetakes = false;
+
+  bool isSpared(Retake r) => _spared.contains(r);
+
+  /// 这次要剪掉的。
+  List<Retake> get dropped => [
+    if (_dropRetakes)
+      for (final r in _retakes ?? const <Retake>[])
+        if (!_spared.contains(r)) r,
+  ];
+
   final Map<FilterMode, FilterPlan> _plans = {};
 
-  FilterPlan plan(FilterMode mode) => _plans[mode] ??= FilterPlan(
-    ok
-        ? detectVoiceSegments(rms, sampleRate: kFilterSampleRate, totalSamples: samples, mode: mode, levels: levels)
-        : const [],
-    duration,
-    mode,
-  );
+  FilterPlan plan(FilterMode mode) => _plans[mode] ??= _plan(mode);
+
+  FilterPlan _plan(FilterMode mode) {
+    if (!ok) return FilterPlan(const [], duration, mode);
+    final voice = detectVoiceSegments(
+      rms,
+      sampleRate: kFilterSampleRate,
+      totalSamples: samples,
+      mode: mode,
+      levels: levels,
+    );
+    final cuts = dropped;
+    return FilterPlan(
+      dropRetakes(voice, cuts, rms: rms, sampleRate: kFilterSampleRate),
+      duration,
+      mode,
+      retakes: cuts.length,
+    );
+  }
 }
 
 /// 一次拖进来的所有文件。
@@ -117,6 +151,33 @@ class FilterScan {
     for (final f in items)
       if (!f.ok) f,
   ];
+
+  /// 去口误：连说错重来的前一遍一起剪掉（先 [FilterController.listen] 听过才有）。
+  bool get dropRetakes => _dropRetakes;
+  bool _dropRetakes = false;
+  set dropRetakes(bool on) {
+    _dropRetakes = on;
+    for (final f in items) {
+      f
+        .._dropRetakes = on
+        .._plans.clear();
+    }
+  }
+
+  /// 能剪的文件都听过了。
+  bool get listened => usable.every((f) => f._retakes != null);
+
+  /// 一共找到几处说错重来的。
+  int get retakeCount => usable.fold(0, (n, f) => n + (f._retakes?.length ?? 0));
+
+  /// 这次要剪掉几处。
+  int get droppedCount => usable.fold(0, (n, f) => n + f.dropped.length);
+
+  /// 某一处留着不剪（[keep] 为 false 时改回剪掉）。
+  void spare(FilterItem item, Retake retake, bool keep) {
+    keep ? item._spared.add(retake) : item._spared.remove(retake);
+    item._plans.clear();
+  }
 
   /// 能剪的文件原来一共多长（秒）。
   double get duration => usable.fold(0.0, (s, f) => s + f.duration);
@@ -175,6 +236,14 @@ class FilterOutcome {
   double get reductionPercent => originalSeconds > 0 ? (originalSeconds - processedSeconds) / originalSeconds * 100 : 0;
 }
 
+/// 听写一段声音，得到带逐字时间的逐字稿。
+typedef FilterTranscriber = Future<Transcript> Function(
+  String pcmPath, {
+  required double duration,
+  void Function(double progress)? onProgress,
+  bool Function()? isCancelled,
+});
+
 class FilterException implements Exception {
   FilterException(this.message);
   final String message;
@@ -202,17 +271,28 @@ Future<(List<double>, int)> _analyze(String raw) => Isolate.run(() {
 
 /// 过滤：拖进来先找停顿（[scan]），面板里选模式后再剪（[run]）。
 class FilterController extends ChangeNotifier {
-  FilterController(this.engine, {DateTime Function()? now, this.workDir, String Function()? outputBase})
-    : _now = now ?? DateTime.now,
-      _outputBase = outputBase ?? DesktopPaths.desktop;
+  FilterController(
+    this.engine, {
+    DateTime Function()? now,
+    this.workDir,
+    String Function()? outputBase,
+    this.transcriber,
+  }) : _now = now ?? DateTime.now,
+       _outputBase = outputBase ?? DesktopPaths.desktop;
 
   /// 上次用的模式。
   static const modeKey = 'filter.mode';
+
+  /// 去口误开着没有。
+  static const retakesKey = 'filter.dropRetakes';
+  static bool get retakesOn => AppSettings.instance.getString(retakesKey) == 'on';
+  static set retakesOn(bool on) => unawaited(AppSettings.instance.setString(retakesKey, on ? 'on' : 'off'));
 
   final EngineService engine;
   final DateTime Function() _now;
   final String Function() _outputBase;
   final Directory? workDir;
+  final FilterTranscriber? transcriber;
   bool _disposed = false;
 
   /// 上次用的模式（面板上标出来）；没用过时为 null。
@@ -227,7 +307,16 @@ class FilterController extends ChangeNotifier {
 
   /// 正在剪。
   bool get running => _running;
-  bool get busy => _scanning || _running;
+  bool get busy => _scanning || _running || _listening;
+
+  bool _listening = false;
+
+  /// 正在听说了什么（去口误）。
+  bool get listening => _listening;
+
+  /// 听到哪了（0～1）。
+  double get listenProgress => _listenProgress;
+  double _listenProgress = 0;
 
   /// 海报上显示的当前步骤。
   String? _status;
@@ -356,6 +445,70 @@ class FilterController extends ChangeNotifier {
     );
     if (item.plan(FilterMode.steady).segments.isEmpty) return bad('没有检测到说话声', '没有声音', probe);
     return item;
+  }
+
+  /// 去口误：听一遍说了什么，找出说错重来的地方，记在各个文件上；听过的不重听。全在本机，要先下载好识别模型。
+  /// 停下来时返回 false。某个文件听不了就当没有口误，不耽误去停顿。
+  Future<bool> listen(FilterScan scan) async {
+    if (busy) throw FilterException('正在处理中，请稍候');
+    final todo = [
+      for (final f in scan.usable)
+        if (f._retakes == null) f,
+    ];
+    if (todo.isEmpty) return true;
+    _listening = true;
+    _listenProgress = 0;
+    final cancel = _cancel = CancelToken();
+    final total = todo.fold(0.0, (s, f) => s + f.duration);
+    var done = 0.0;
+    Directory? temp;
+    _notify();
+    try {
+      temp = await (workDir ?? Directory.systemTemp).createTemp('filter_listen_');
+      for (final (i, f) in todo.indexed) {
+        void report(double part) {
+          _listenProgress = total <= 0 ? 0 : ((done + f.duration * part) / total).clamp(0.0, 1.0);
+          AppProgress.set((_listenProgress * 100).floor(), '正在找口误...');
+          _notify();
+        }
+
+        report(0);
+        final pcm = p.join(temp.path, 'voice_$i.pcm');
+        final r = await _exec.run(asrAudioArgs(f.path, pcm), cancel: cancel);
+        if (cancel.isCancelled || _disposed) return false;
+        if (!r.ok) {
+          f._retakes = const [];
+        } else {
+          final transcript = await (transcriber ?? LocalAsr().transcribe)(
+            pcm,
+            duration: f.duration,
+            onProgress: report,
+            isCancelled: () => cancel.isCancelled || _disposed,
+          );
+          f._retakes = findRetakes(transcript);
+        }
+        f._plans.clear();
+        await deleteQuietly(pcm);
+        done += f.duration;
+      }
+      return true;
+    } on AsrCancelled {
+      return false;
+    } on AsrException catch (e) {
+      throw FilterException(e.toString());
+    } on AsrModelsMissing catch (e) {
+      throw FilterException(e.toString());
+    } finally {
+      try {
+        if (temp != null && temp.existsSync()) await temp.delete(recursive: true);
+      } on FileSystemException {
+        // 临时文件删不掉不影响结果。
+      }
+      _listening = false;
+      _cancel = null;
+      AppProgress.reset();
+      _notify();
+    }
   }
 
   /// 按 [mode] 剪 [scan] 里能剪的文件。一个文件存到存放位置；多个放进新建的 `非丨过滤导出_时间`，保持子目录结构。
