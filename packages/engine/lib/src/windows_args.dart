@@ -1,13 +1,15 @@
-/// Windows 上交给 ffmpeg 之前对参数做的两处调整（Mac 上原样用）。
+/// 交给 ffmpeg 之前对参数做的两处调整：换 AAC 算法（Windows、Intel Mac），命令太长时改从文件读滤镜（Windows）。
 library;
+
+import 'dart:ffi' show Abi;
 
 /// 给自带的 AAC 编码器换成 fast 算法。
 ///
-/// Windows 随包的 ffmpeg（BtbN n9.1）用默认的 twoloop 算法时，单声道按 192k 编码会死循环：进程一直占着一个核，
-/// 永远不结束（2026-12-15 实测 1153 种组合里有 15 种）。
+/// 随包的 ffmpeg 9.1（Windows 和 Intel Mac）不换时，单声道按 192k 编码会死循环：进程一直占着一个核，永远不结束
+/// （2026-12-15 在 Windows 上实测 1153 种组合里有 15 种；2026-12-16 Intel Mac 那份也一样）。
 /// fast 算法一种都不卡；拿真人口播、口播加配乐和原声比，
 /// 128k、192k 比原来更接近原声，纯人声 256k 略低（信噪比 45 dB 以上）。
-/// Mac 随包的那份没有这个问题，不动。
+/// Apple 芯片随包的那份旧一些，没有这个问题，不动；换成 9.1 以后的要一起加（见 [aacHangs]）。
 List<String> avoidAacHang(List<String> args) {
   final out = <String>[];
   for (final (i, a) in args.indexed) {
@@ -19,6 +21,9 @@ List<String> avoidAacHang(List<String> args) {
   }
   return out;
 }
+
+/// 这台电脑随包的 ffmpeg 会不会卡在 AAC 上，要不要用 [avoidAacHang]。
+bool aacHangs([Abi? abi]) => const {Abi.windowsX64, Abi.windowsArm64, Abi.macosX64}.contains(abi ?? Abi.current());
 
 /// Windows 的一条命令最长 32767 个字符，留些余量给程序路径和引号。
 const kWindowsCommandLimit = 30000;

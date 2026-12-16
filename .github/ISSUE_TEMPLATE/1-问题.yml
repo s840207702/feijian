@@ -1,0 +1,33 @@
+name: 用着有问题
+description: 做不出来、做出来不对、打不开、闪退
+labels: [bug]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: 你的电脑
+      options: [Mac（M 系列芯片）, Mac（Intel 芯片）, Windows]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 系统版本和软件版本
+      description: 软件版本在窗口标题上
+      placeholder: macOS 15.5，非丨剪 5.51.0
+    validations:
+      required: true
+  - type: dropdown
+    id: feature
+    attributes:
+      label: 哪个功能
+      options: [分割, 混剪, 过滤, 机位, 字幕, 水印, 加壳, 运镜, 整理, 转换, 觅音, 审片, 更新, 打不开或其他]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 怎么回事
+      description: 拖了什么文件（格式、多长、多大），点了什么，本来应该怎样，实际怎样。有截图直接拖进来，注意别带私人信息。
+    validations:
+      required: true

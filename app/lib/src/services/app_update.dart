@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:feijian_core/feijian_core.dart' show compareVersions;
@@ -28,7 +29,7 @@ import 'app_settings.dart';
 ///   }
 /// }
 /// ```
-/// `platforms` 可选：某个平台的新版还没出时，单独写它的 latest / download。`package` 是整个安装包，`patch` 是只有改动过的
+/// `platforms` 可选，键见 [AppUpdate.currentPlatform]：某个平台的新版还没出时，单独写它的 latest / download。`package` 是整个安装包，`patch` 是只有改动过的
 /// 文件的小包，从 `from` 里那几个版本更新时用它；两样都由 `tools/version_json.py` 生成，都没写时只能去网页下载。
 class UpdateInfo {
   const UpdateInfo({
@@ -229,13 +230,16 @@ class AppUpdate extends ChangeNotifier {
 
   String get downloadUrl => _info?.download ?? downloadPage;
 
+  /// Mac 的两种芯片是两个安装包：`macos` 是 Apple 芯片（5.50 起就这么叫，不能改），`macos-intel` 是 Intel。
   static String currentPlatform() => Platform.isMacOS
-      ? 'macos'
+      ? macPlatform(Abi.current())
       : Platform.isWindows
       ? 'windows'
       : Platform.isLinux
       ? 'linux'
       : Platform.operatingSystem;
+
+  static String macPlatform(Abi abi) => abi == Abi.macosX64 ? 'macos-intel' : 'macos';
 
   /// 启动时调用：先显示上次查到的结果，离上次检查超过 [interval] 再联网查一次。
   Future<void> checkOnLaunch() async {

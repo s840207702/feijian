@@ -1,51 +1,131 @@
 <div align="center">
 
-<img src="app/assets/brand/app_icon.png" width="96" alt="非丨剪">
+<img src="docs/图标.webp" width="104" alt="非丨剪的图标">
 
 # 非丨剪
 
-剪辑以外的活，交给非剪。
+**剪辑以外的活，交给非剪。**
 
 去停顿、对机位、配字幕、加水印、理素材，把文件拖进来就开始。<br>
 全在你自己的电脑上处理，素材不上传。
 
-**[下载最新版](https://github.com/s840207702/feijian/releases/latest)** · Mac（Apple 芯片，macOS 12 或更新）· Windows 11（64 位）
+[![最新版](https://img.shields.io/github/v/release/s840207702/feijian?label=%E6%9C%80%E6%96%B0%E7%89%88&color=6200EE)](https://github.com/s840207702/feijian/releases/latest)
+[![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-macOS%20%7C%20Windows-6200EE)](#下载)
+[![许可证](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-GPL--3.0-6200EE)](LICENSE)
+
+[下载](#下载) · [能做什么](#能做什么) · [常见问题](#常见问题) · [自己编译](#自己编译) · [反馈和参与](#反馈和参与)
+
+<img src="docs/演示.webp" width="100%" alt="把截图、口播、一堆素材分别拖进非剪，拿到装进手机外框的图、去掉停顿的口播、理好的文件夹">
 
 </div>
 
-![过滤、机位、字幕、加壳四个页面](docs/界面.webp)
+## 为什么做它
+
+剪辑软件管剪，可剪之前要理素材、去停顿、对机位，剪完还要配字幕、加水印、查一遍再发。非剪把这些活收进一个小窗口：
+
+- **拖进来就开始**：一个文件、一批文件、整个文件夹都行，不用建工程。
+- **素材不上传**：视频、声音、图片都在你的电脑上处理，没网也能用。
+- **原文件不动**：成品另存一份。只有“整理”会挪文件，挪之前先给你看，挪完能撤销。
 
 ## 能做什么
 
-| | 功能 | 拖进去 → 拿到 |
-| --- | --- | --- |
-| **剪辑** | 分割 | 长视频 → 按镜头或时长切成一段段 |
-| | 混剪 | 素材文件夹 → 一次拼出一批成片 |
-| | 过滤 | 口播 → 没有停顿的一条，三档可选 |
-| | 机位 | 同一场的几台视频和录音 → 按现场声音对齐，每台一条 |
-| **包装** | 字幕 | 视频、音频 → SRT 和 TXT，能照着口播稿改错字 |
-| | 水印 | 视频 → 铺满、固定或随机位置的文字、logo |
-| | 加壳 | 截图、录屏 → 装进手机外框，背景透明 |
-| | 运镜 | 截图、录屏 → 自动找重点的 3D 运镜 |
-| **文件** | 整理 | 下载、桌面 → 按类型起好名字，重复的挑出来，能撤销 |
-| | 转换 | 视频、音频、图片、PDF → 换格式、压小、改尺寸 |
-| | 觅音 | 视频、音频 → 人声伴奏分离、降噪、统一音量、提取音频 |
-| | 审片 | 要发的视频 → 查声音、黑屏、拍摄地点、敏感说法，能修的一键修 |
+### 剪辑：剪之前，粗活先干完
 
-原文件不动，成品另存一份。只有“整理”会挪文件，挪之前先给你看，挪完能撤销。
+<p align="center">
+<img src="docs/过滤.webp" width="49%" alt="过滤：8.3 秒的口播去掉停顿，剩 6.1 秒">
+<img src="docs/机位.webp" width="49%" alt="机位：三台机器录的声音按同一声拍手对齐">
+</p>
 
-## 安装
+| 功能 | 拖进去 | 拿到 |
+| :--- | :--- | :--- |
+| **分割** | 长视频 | 按镜头或按时长切成的一段段 |
+| **混剪** | 素材文件夹 | 一次拼出的一批成片 |
+| **过滤** | 口播 | 没有停顿的一条，三档可选 |
+| **机位** | 同一场的几台视频和录音 | 按现场声音对齐，每台一条 |
 
-- **Mac**：解压后把 `feijian.app` 拖进“应用程序”。软件没有做苹果的付费公证，第一次打开会被拦住：到“系统设置 → 隐私与安全性”，往下翻，点“仍要打开”。
-- **Windows**：解压后双击 `feijian.exe`，整个文件夹放哪里都行。弹出“Windows 已保护你的电脑”时，点“更多信息 → 仍要运行”。
-- **装过旧版**：退出软件，用新的盖掉旧的，设置都在。
+### 包装：画面从里到外包装好
 
-## 哪些时候会联网
+<p align="center">
+<img src="docs/加壳.webp" width="49%" alt="加壳：照片装进不同品牌的手机外框">
+<img src="docs/运镜.webp" width="49%" alt="运镜：一张后台截图做成会推镜头的视频">
+</p>
+
+| 功能 | 拖进去 | 拿到 |
+| :--- | :--- | :--- |
+| **字幕** | 视频、音频 | SRT 和 TXT，能照着口播稿改错字 |
+| **水印** | 视频 | 铺满、固定或随机位置的文字、logo |
+| **加壳** | 截图、录屏 | 装进手机外框，背景透明，能直接叠到片子上 |
+| **运镜** | 截图、录屏 | 自动找重点的 3D 运镜，十种镜头 |
+
+### 文件：素材进来理好，成片出去查好
+
+<p align="center">
+<img src="docs/整理.webp" width="49%" alt="整理：一堆乱名字的文件按类型起好名字">
+<img src="docs/审片.webp" width="49%" alt="审片：查出声音偏小、开头黑屏、带着拍摄地点，修好另存">
+</p>
+
+| 功能 | 拖进去 | 拿到 |
+| :--- | :--- | :--- |
+| **整理** | 下载、桌面、任意文件夹 | 按类型起好名字，重复的挑出来，能撤销 |
+| **转换** | 视频、音频、图片、PDF | 换格式、压小、改尺寸 |
+| **觅音** | 视频、音频 | 人声伴奏分离、降噪、统一音量、提取音频 |
+| **审片** | 要发的视频 | 查声音、黑屏、拍摄地点、敏感说法，能修的一键修 |
+
+<details>
+<summary><b>软件界面长什么样</b></summary>
+<br>
+<img src="docs/界面.webp" width="100%" alt="过滤、机位、字幕、加壳四个页面">
+</details>
+
+## 下载
+
+到[发布页](https://github.com/s840207702/feijian/releases/latest)，按你的电脑选一个：
+
+| 你的电脑 | 下载哪个 | 系统要求 |
+| :--- | :--- | :--- |
+| Mac，M1 到最新的 M 系列芯片 | 名字带 `macos-arm64` 的 | macOS 12 或更新 |
+| Mac，Intel 芯片 | 名字带 `macos-intel` 的 | macOS 12 或更新 |
+| Windows | 名字带 `windows-x64` 的 | Windows 11，64 位 |
+
+分不清 Mac 是哪种：点左上角苹果菜单 →“关于本机”，写着“芯片 Apple M…”的是 M 系列，写着“处理器 Intel…”的是 Intel。
+
+<details>
+<summary><b>第一次打开，被系统拦住了</b></summary>
+
+软件没有买苹果和微软的付费签名，第一次打开会拦一下，之后就不拦了。
+
+- **Mac**：解压后把 `feijian.app` 拖进“应用程序”再打开。被拦住时，到“系统设置 → 隐私与安全性”，往下翻，点“仍要打开”。
+- **Windows**：解压整个文件夹，双击 `feijian.exe`。弹出“Windows 已保护你的电脑”时，点“更多信息 → 仍要运行”。
+
+</details>
+
+<details>
+<summary><b>装过旧版，怎么更新</b></summary>
+
+软件里点“更新”就行，自己下载、换好、重新打开。想手动换：退出软件，用新的盖掉旧的，设置都在。
+
+</details>
+
+## 常见问题
+
+**有剪辑软件了，还用得上吗？**
+
+用得上。非剪管剪之前和剪之后，做好的文件直接拖进剪辑软件接着剪。
+
+**什么时候会联网？**
 
 - 启动时查一下有没有新版，点了更新才下载。
 - 字幕、降噪、人声分离第一次用时下载模型，之后断网也能用。
 - 在字幕页贴分享链接下载视频时。请只处理你自己的或有权使用的内容。
-- 你自己填了 AI 的 key，用它校对字幕、给文件起名时，文字会发给你选的那家。不填也能用。key 加密存在你的电脑上（Mac 是系统钥匙串）。
+- 你自己填了 AI 的 key，用它校对字幕、给文件起名时，文字会发给你选的那家。key 加密存在你的电脑上。
+
+**要自己接 AI 吗？**
+
+不用。识别字幕、降噪、人声分离都在本机跑。只有校对字幕、给文件起名想更准时，才需要填你自己的 key。
+
+**有 Linux、手机版吗？**
+
+暂时没有。仓库里有 iOS、Android 的工程，但还没适配，不能用。
 
 ## 自己编译
 
@@ -57,17 +137,26 @@ cd feijian
 flutter pub get
 ```
 
-再准备一份不依赖其他库的 ffmpeg、ffprobe（要求见 [third_party/ffmpeg](third_party/ffmpeg/README.md)）：
+再准备一份不依赖其他库的 ffmpeg、ffprobe（要求见 [third_party/ffmpeg](third_party/ffmpeg/README.md)），然后运行。
+
+Mac：
 
 ```bash
 tools/prepare_ffmpeg_macos.sh <ffmpeg 所在文件夹>
-```
-
-```bash
 cd app && flutter run -d macos
 ```
 
-Windows 用 `tools\prepare_ffmpeg_windows.ps1 -Source <文件夹>` 和 `flutter run -d windows`。打安装包见 `tools/package_macos.sh`、`tools/package_windows.ps1`。
+Windows（PowerShell）：
+
+```powershell
+tools\prepare_ffmpeg_windows.ps1 -Source <ffmpeg 所在文件夹>
+cd app; flutter run -d windows
+```
+
+打安装包用 `tools/package_macos.sh --build` 和 `tools\package_windows.ps1`，怎么用写在脚本开头。
+
+<details>
+<summary><b>代码怎么分的</b></summary>
 
 ```text
 app/               界面，每个功能一个文件夹（lib/src/features/）
@@ -78,11 +167,21 @@ native/            运镜小程序，Mac（Swift + SceneKit）和 Windows（C++ 
 tools/             准备 ffmpeg、打包、发版
 ```
 
-每一版改了什么、为什么这么做，都在[开发记录](开发记录.md)里。仓库里有 iOS、Android 工程，但还没有适配，暂时不能用。
+每一版改了什么、为什么这么做、试过哪些不行，都在[开发记录](开发记录.md)里。
 
-## 反馈
+</details>
 
-用着有问题、想要什么功能，提 [Issue](https://github.com/s840207702/feijian/issues)，或者到软件欢迎页上的那几个账号找我。说清楚系统版本、哪个功能、拖了什么文件，最好带一张截图。
+## 反馈和参与
+
+- **用着有问题**：[提一个 Issue](https://github.com/s840207702/feijian/issues/new/choose)，照着模板填就行。
+- **想要什么功能**：也提 Issue，说说你平时怎么做、卡在哪一步。
+- **想改代码**：先看[参与指南](CONTRIBUTING.md)。
+
+也可以从软件欢迎页上的抖音、视频号、公众号、B 站、小红书找到我。
+
+## 致谢
+
+非剪站在这些开源项目上：[FFmpeg](https://ffmpeg.org)、[Flutter](https://flutter.dev)、[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[PDFium](https://pdfium.googlesource.com/pdfium/)。完整名单和各自的许可证见[第三方软件说明](third_party/第三方软件说明.md)。
 
 ## 许可证
 
@@ -90,4 +189,6 @@ tools/             准备 ffmpeg、打包、发版
 
 “非丨剪”的名字、软件图标和小人形象不在许可范围内，改版再发布请换成你自己的。抖音、视频号、微信、B 站、小红书的图标属于各自的公司。
 
-用到的第三方软件和模型见[第三方软件说明](third_party/第三方软件说明.md)。
+---
+
+<sub>**English:** Feijian (非丨剪) is an open-source desktop toolbox for video creators on macOS and Windows: silence removal, multi-cam sync, offline subtitles, watermarks, device frames, 3D camera moves for screenshots, file tidying and pre-publish checks. Everything runs locally. The interface is in Chinese only.</sub>

@@ -3,22 +3,22 @@
 
 用法（两个平台的整包先打好，见 package_macos.sh、package_windows.ps1）：
   python3 tools/version_json.py \
-    --full-url https://github.com/…/releases/download/v5.50.0 \
-    --note '第一条更新说明' --note '第二条' [--min 5.48.0] \
+    --full-url https://github.com/…/releases/download/v5.51.0 \
+    --note '第一条更新说明' --note '第二条' [--min 5.49.0] \
     --base 旧版的整包.zip [--base 再旧一版的整包.zip …] \
-    dist/非丨剪-5.50.0-macos.zip dist/非丨剪-5.50.0-windows-x64.zip
+    dist/非丨剪-5.51.0-macos-M芯片.zip dist/非丨剪-5.51.0-macos-Intel.zip dist/非丨剪-5.51.0-windows-x64.zip
 
 在 dist/发版-<版本>/ 里放好：
   GitHub/       整包，名字换成英文（GitHub 会去掉中文），传到 --full-url 那个发布页
   小包/         只有改动过的文件，传到 --patch-url（付费加速，所以只放小的）
   version.json  最后再传到网站 feijian/ 下面：前两样能下载了才传它
-网盘传原来那两个中文名的整包就行。
+网盘传原来那三个中文名的整包就行。
 
 小包：软件拿它和电脑上现有的那份拼出新版。--base 给哪几个旧版，从那几个版本就能用小包更新；里面放的是和其中任何一个
 不一样的文件，所以隔几版没更新也能用。别的版本、拼不出来的，软件会自己改下整包。
 换了 ffmpeg 一类的大文件时小包会很大，超过 --max-patch-mb 就不放，那一版都走整包（免费的）。
 
-只给一个平台的包时，另一个平台当作新版还没出：用 --keep 旧的version.json 把它原来的那份带过来。
+少给了哪个平台的包，就当它的新版还没出：用 --keep 旧的version.json 把它原来的那份带过来。
 """
 import argparse
 import datetime
@@ -29,17 +29,21 @@ import re
 import shutil
 import stat
 import sys
+import unicodedata
 import urllib.parse
 import zipfile
 
-PLATFORMS = {'macos': 'macos', 'windows-x64': 'windows'}
+# GitHub 上的文件名 → version.json 里的名字（软件按后一个认自己，见 app_update.dart 的 currentPlatform）。
+PLATFORMS = {'macos-arm64': 'macos', 'macos-intel': 'macos-intel', 'windows-x64': 'windows'}
+# 整包的中文名 → GitHub 上的文件名。5.50.1 和更早的 Mac 包只支持 Apple 芯片，名字里没写芯片。
+NAMES = {'macos-M芯片': 'macos-arm64', 'macos-Intel': 'macos-intel', 'windows-x64': 'windows-x64', 'macos': 'macos-arm64'}
 
 
 def name_of(path):
-    m = re.fullmatch(r'非丨剪-(\d+\.\d+\.\d+)-(macos|windows-x64)\.zip', path.name)
-    if not m:
+    m = re.fullmatch(r'非丨剪-(\d+\.\d+\.\d+)-(.+)\.zip', unicodedata.normalize('NFC', path.name))
+    if not m or m[2] not in NAMES:
         sys.exit(f'文件名认不出来：{path.name}')
-    return m[1], m[2]
+    return m[1], NAMES[m[2]]
 
 
 def inner(info):

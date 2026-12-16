@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:feijian/src/services/app_settings.dart';
@@ -49,6 +50,20 @@ void main() {
       )!;
       expect(win.latest, '5.5.0');
       expect(win.download, 'https://www.feige177.com/feijian/win');
+    });
+
+    test('Mac 的两种芯片各拿各的安装包；没有自己那份时不拿另一种的', () {
+      expect(AppUpdate.macPlatform(Abi.macosArm64), 'macos');
+      expect(AppUpdate.macPlatform(Abi.macosX64), 'macos-intel');
+      Map<String, Object?> one(String name) => {
+        'package': {'url': 'https://github.com/s840207702/feijian/$name.zip', 'size': 100, 'sha256': 'a' * 64},
+      };
+      final both = versionFile(platforms: {'macos': one('arm64'), 'macos-intel': one('intel')});
+      expect(UpdateInfo.parse(both, platform: 'macos')!.package!.url, endsWith('/arm64.zip'));
+      expect(UpdateInfo.parse(both, platform: 'macos-intel')!.package!.url, endsWith('/intel.zip'));
+      final only = UpdateInfo.parse(versionFile(platforms: {'macos': one('arm64')}), platform: 'macos-intel')!;
+      expect(only.latest, '5.6.0');
+      expect(only.package, isNull, reason: '没有 Intel 的包就去网页下载');
     });
 
     test('格式不对的当没查到', () {

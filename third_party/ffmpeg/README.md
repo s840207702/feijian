@@ -4,8 +4,10 @@
 
 | 平台 | 目录 | 准备方式 |
 | --- | --- | --- |
-| macOS | `macos/ffmpeg`、`macos/ffprobe` | `tools/prepare_ffmpeg_macos.sh [目录]` |
+| macOS | `macos/ffmpeg`、`macos/ffprobe` | `tools/prepare_ffmpeg_macos.sh [目录] [另一种芯片的目录]` |
 | Windows | `windows/ffmpeg.exe`、`windows/ffprobe.exe` | `tools\prepare_ffmpeg_windows.ps1 -Source <目录>` |
+
+Mac 的安装包分 Apple 芯片和 Intel 两个，打包时两种芯片的 ffmpeg 都要有（脚本会把两份合成一个文件）；只在自己电脑上跑，有自己那种就行。
 
 构建时：macOS 由 Xcode 构建阶段调用 `tools/embed_ffmpeg_macos.sh` 放进 `.app/Contents/MacOS` 并签名；Windows 由 `app/windows/CMakeLists.txt` 装到 `feijian.exe` 旁边。
 

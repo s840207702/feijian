@@ -1,3 +1,4 @@
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:feijian_engine/feijian_engine.dart';
@@ -14,6 +15,10 @@ void main() {
       const other = ['-i', 'aac', '-c:a', 'copy', '-f', 'aac', 'o.aac'];
       expect(avoidAacHang(other), other);
     });
+  });
+
+  test('Windows 和 Intel Mac 要换，Apple 芯片不用', () {
+    expect([Abi.windowsX64, Abi.macosX64, Abi.macosArm64].map(aacHangs), [true, true, false]);
   });
 
   group('命令太长', () {
@@ -34,7 +39,7 @@ void main() {
     setUp(() async => tmp = await Directory.systemTemp.createTemp('windows_args_test'));
     tearDown(() => tmp.delete(recursive: true));
 
-    test('单声道按 192k 存成 AAC 能做完（Windows 上以前会一直卡着）', () async {
+    test('单声道按 192k 存成 AAC 能做完（Windows、Intel Mac 的 ffmpeg 不换算法会一直卡着）', () async {
       if (skip != null) return markTestSkipped(skip!);
       for (final gain in ['1', '0.354', '0.05']) {
         final out = p.join(tmp.path, 'mono_$gain.m4a');

@@ -360,13 +360,14 @@ void main() {
       final dir = p.join(tmp.path, '包'), out = p.join(tmp.path, '发版');
       Directory(dir).createSync();
       Future<String> pack(String from, String version) async {
-        final to = p.join(dir, '非丨剪-$version-macos.zip');
+        final to = p.join(dir, '非丨剪-$version-macos-M芯片.zip');
         await Process.run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', from, to]);
         return to;
       }
 
       final old = await pack(app, '5.5.0'), fresh = await pack(freshApp(), '5.6.0');
-      File(p.join(tmp.path, 'keep.json')).writeAsStringSync('{"platforms":{"windows":{"latest":"5.5.0"}}}');
+      File(p.join(tmp.path, 'keep.json'))
+          .writeAsStringSync('{"platforms":{"windows":{"latest":"5.5.0"},"macos-intel":{"latest":"5.5.0"}}}');
       final r = await Process.run('python3', [
         p.join(Directory.current.parent.path, 'tools', 'version_json.py'),
         ...['--full-url', 'https://github.com/s840207702/feijian/releases/download/v5.6.0'],
@@ -378,13 +379,13 @@ void main() {
         platform: 'macos',
       )!;
       expect(info.patch!.from, ['5.5.0']);
-      expect(info.patch!.url, 'https://download.feige177.com/feijian/feijian-5.6.0-macos-update.zip');
+      expect(info.patch!.url, 'https://download.feige177.com/feijian/feijian-5.6.0-macos-arm64-update.zip');
       expect(
         info.package!.url,
-        'https://github.com/s840207702/feijian/releases/download/v5.6.0/feijian-5.6.0-macos.zip',
+        'https://github.com/s840207702/feijian/releases/download/v5.6.0/feijian-5.6.0-macos-arm64.zip',
       );
       expect(info.patch!.size, lessThan(info.package!.size));
-      patch = File(p.join(out, '小包', 'feijian-5.6.0-macos-update.zip')).readAsBytesSync();
+      patch = File(p.join(out, '小包', 'feijian-5.6.0-macos-arm64-update.zip')).readAsBytesSync();
       updater.dispose();
       updater = make(await checked());
       await updater.start();

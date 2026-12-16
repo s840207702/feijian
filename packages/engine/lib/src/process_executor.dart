@@ -310,10 +310,8 @@ class ProcessMediaExecutor implements MediaExecutor, KeyframeReader, FrameStream
     if (cancel?.isCancelled ?? false) {
       return const RunResult(exitCode: -1, cancelled: true, log: '');
     }
-    if (!Platform.isWindows) return _run(args, totalDuration, onProgress, onLog, cancel);
-
-    final fixed = avoidAacHang(args);
-    final filter = oversizedFilterIndex(fixed);
+    final fixed = aacHangs() ? avoidAacHang(args) : args;
+    final filter = Platform.isWindows ? oversizedFilterIndex(fixed) : null;
     if (filter == null) return _run(fixed, totalDuration, onProgress, onLog, cancel);
     // 滤镜太长，一条命令放不下：写进临时文件让 ffmpeg 自己读。
     final temp = await Directory.systemTemp.createTemp('feijian_filter_');

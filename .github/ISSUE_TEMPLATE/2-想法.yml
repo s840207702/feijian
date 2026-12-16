@@ -1,0 +1,16 @@
+name: 想要什么功能
+description: 新功能，或者现有的哪里可以更顺手
+labels: [enhancement]
+body:
+  - type: textarea
+    id: now
+    attributes:
+      label: 你平时怎么做，卡在哪一步
+    validations:
+      required: true
+  - type: textarea
+    id: want
+    attributes:
+      label: 希望非剪怎么帮你
+    validations:
+      required: true

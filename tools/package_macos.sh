@@ -1,5 +1,8 @@
 #!/bin/sh
-# 把 Mac 版打成一个 zip：dist/非丨剪-<版本>-macos.zip，解压后把 feijian.app 拖进“应用程序”就能用；一键更新下载的也是它。
+# 打 Mac 的两个安装包：dist/非丨剪-<版本>-macos-M芯片.zip 和 dist/非丨剪-<版本>-macos-Intel.zip，
+# 解压后把 feijian.app 拖进“应用程序”就能用；一键更新下载的也是它们。
+#
+# 构建出来的 .app 两种芯片都能跑，这里各去掉另一种芯片用的那一半，每个包小三分之一以上。
 #
 # 用法：tools/package_macos.sh [--build]
 # --build 时先 flutter build macos --release（版本号读 app/pubspec.yaml）。
@@ -30,9 +33,43 @@ if [ -z "$TEST" ] && ! grep -aq 'https://feige177.com/feijian/version.json' "$AP
   exit 1
 fi
 
-ZIP="$ROOT/dist/非丨剪-$NAME-macos.zip"
+# 一个 .app 里所有的程序和动态库（快捷方式不算）。
+machos() { find "$1" -type f | while read -r f; do lipo -archs "$f" >/dev/null 2>&1 && echo "$f"; done; }
+
+# 两种芯片都要有才能分：少一种的先停下，免得打出一个在那种电脑上用不了的包。
+machos "$APP" | while read -r f; do
+  for arch in arm64 x86_64; do
+    lipo "$f" -verify_arch "$arch" || { echo "${f#"$APP"/} 里没有 $arch 的：ffmpeg 见 third_party/ffmpeg/README.md" >&2; exit 1; }
+  done
+done || exit 1
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$ROOT/dist"
-rm -f "$ZIP"
-# ditto 保得住签名和里面的快捷方式；普通的 zip 会弄坏。
-ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
-echo "已打包 -> $ZIP（$(($(stat -f %z "$ZIP") / 1048576)) MB）"
+for one in arm64:M芯片 x86_64:Intel; do
+  arch="${one%%:*}"
+  THIN="$WORK/$arch/feijian.app"
+  mkdir -p "$WORK/$arch"
+  ditto --arch "$arch" "$APP" "$THIN"
+  machos "$THIN" | while read -r f; do
+    [ "$(lipo -archs "$f")" = "$arch" ] || { echo "${f#"$THIN"/} 没去干净" >&2; exit 1; }
+  done || exit 1
+  # 内容变了要重新签：先里面的动态库和小程序，最后是软件本身（权限照旧）。
+  IDENTITY="$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
+  set --
+  if [ -n "$IDENTITY" ]; then set -- --timestamp; fi
+  for f in "$THIN/Contents/Frameworks"/*; do
+    codesign --force --sign "${IDENTITY:--}" --preserve-metadata=identifier,entitlements,flags "$@" "$f" 2>/dev/null
+  done
+  for f in "$THIN/Contents/MacOS"/*; do
+    [ "$(basename "$f")" = feijian ] || codesign --force --sign "${IDENTITY:--}" --preserve-metadata=identifier,entitlements,flags "$@" "$f" 2>/dev/null
+  done
+  codesign --force --sign "${IDENTITY:--}" --preserve-metadata=identifier,entitlements,flags "$@" "$THIN" 2>/dev/null
+  codesign --verify --deep --strict "$THIN" || { echo "$arch 的签名核对不过" >&2; exit 1; }
+
+  ZIP="$ROOT/dist/非丨剪-$NAME-macos-${one##*:}.zip"
+  rm -f "$ZIP"
+  # ditto 保得住签名和里面的快捷方式；普通的 zip 会弄坏。
+  ditto -c -k --sequesterRsrc --keepParent "$THIN" "$ZIP"
+  echo "已打包 -> $ZIP（$(($(stat -f %z "$ZIP") / 1048576)) MB）"
+done
