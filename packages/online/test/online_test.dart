@@ -336,6 +336,39 @@ void main() {
       expect(a.images, ['https://x/1.jpg', 'https://x/2.jpg']);
     });
 
+    test('小红书一条链接只请求一次页面', () async {
+      var hits = 0;
+      web.redirect('xhslink.com/once', 'www.xiaohongshu.com/discovery/item/1');
+      web.handlers['www.xiaohongshu.com/discovery/item/1'] = (req, _) async {
+        hits++;
+        req.response.headers.contentType = ContentType.html;
+        req.response.write(
+          '<script>window.__INITIAL_STATE__={"note":{"data":{"title":"一次","video":{"media":{"stream":'
+          '{"h264":[{"masterUrl":"https://x/once.mp4"}]}}}}}}</script>',
+        );
+      };
+      final r = await resolveVideoSource('http://xhslink.com/once', web.fetcher());
+      expect(r.mediaUrl, 'https://x/once.mp4');
+      expect(r.resolvedUrl, contains('www.xiaohongshu.com/discovery/item/1'));
+      expect(hits, 1);
+    });
+
+    test('小红书被风控拦下：说清楚，不接着请求', () async {
+      var hits = 0;
+      web.redirect('www.xiaohongshu.com/discovery/item/2', 'www.xiaohongshu.com/404/sec_abc?source=xhs_sec_server');
+      web.handlers['www.xiaohongshu.com/404/sec_abc'] = (req, _) async {
+        hits++;
+        req.response.headers.contentType = ContentType.html;
+        req.response.write('<script>window.__INITIAL_STATE__={"global":{}}</script>');
+      };
+      final r = await SmartVideoDownloader(
+        fetcher: web.fetcher(),
+      ).download('https://www.xiaohongshu.com/discovery/item/2', Directory.systemTemp.createTempSync('xhs_').path);
+      expect(r.ok, isFalse);
+      expect(r.error, contains('小红书这次没给'));
+      expect(hits, 1);
+    });
+
     test('微博组件接口', () async {
       web.handlers['weibo.com/tv/api/component'] = (req, _) async {
         expect(await utf8.decodeStream(req), 'data={"Component_Play_Playinfo":{"oid":"1034:4900"}}');

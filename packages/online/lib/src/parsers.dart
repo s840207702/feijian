@@ -74,6 +74,9 @@ ResolvedSource _only(String resolved) => ResolvedSource(platform: VideoPlatform.
 /// [ResolvedSource.parserSource] 的一个取值：抖音要求做人机验证，拿不到作品信息。
 const douyinCaptchaSource = 'douyin_captcha';
 
+/// [ResolvedSource.parserSource] 的一个取值：小红书的风控拦下了这次请求（随机的，隔一会儿再来多半就给）。
+const xhsBlockedSource = 'xhs_blocked';
+
 /// 抖音：从分享页的 `window._ROUTER_DATA` 里取视频直链（去水印）或图集。
 Future<ResolvedSource> parseDouyin(String url, HttpFetcher http) async {
   const headers = {
@@ -302,8 +305,14 @@ Future<ResolvedSource> parseWeibo(String url, HttpFetcher http) async {
 /// 小红书：页面里的 `window.__INITIAL_STATE__`，视频优先 h265，其次 h264；没有视频时按图集处理。
 Future<ResolvedSource> parseXhs(String url, HttpFetcher http) async {
   const headers = {'User-Agent': mobileUserAgent, 'Referer': 'https://www.xiaohongshu.com/'};
-  final resolved = await http.finalUrl(url, headers: headers);
-  final html = (await http.get(resolved, headers: headers)).text;
+  // 只请求一次：小红书的风控对每次请求随机拦，先取最终地址、再取页面要连过两次，成功率会低一大截。
+  final page = await http.get(url, headers: headers);
+  final resolved = page.finalUrl;
+  // 被风控拦下时转到 /404/sec_…：不绕过、不接着撞，标出来让下载那边说清楚。
+  if ((Uri.tryParse(resolved)?.path ?? '').startsWith('/404') && resolved.contains('sec_')) {
+    return ResolvedSource(platform: VideoPlatform.xhs, resolvedUrl: url, parserSource: xhsBlockedSource);
+  }
+  final html = page.text;
   final m = RegExp(
     r'<script>\s*window\.__INITIAL_STATE__\s*=\s*({[\s\S]*?})<\/script>',
     caseSensitive: false,

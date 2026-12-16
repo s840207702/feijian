@@ -106,6 +106,14 @@ class SmartVideoDownloader {
         '先歇一阵（半小时以上）再试，或者换个网络，比如连手机热点。',
       );
     }
+    // 小红书随机拦：不自动接着撞（越撞越容易被限），请用户隔一会儿自己再点一次。
+    if (resolved.parserSource == xhsBlockedSource) {
+      return const DownloadResult.failure(
+        '小红书这次没给这条视频，多半是它随机拦了一下，不是链接坏了。\n\n'
+        '隔几秒再点一次，多半就行。连着几次都不行，就歇一阵再来，或者换个网络，比如连手机热点。\n\n'
+        '链接要用小红书“分享 → 复制链接”拿到的，从浏览器地址栏抄的可能缺口令。',
+      );
+    }
     final errors = <String>[];
     final yt = ytDlp;
     final media = resolved.mediaUrl;
