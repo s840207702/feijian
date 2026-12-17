@@ -9,6 +9,7 @@ let usage = """
   yunjing plan <录屏或截图> [选项] [--out 方案.json]     只出方案：看哪几处、什么时候看。可以改完再交回来渲染
   yunjing render <录屏或截图 | 方案.json> --out 成片.mp4 [选项]
   yunjing preview <录屏或截图 | 方案.json> [选项] [--fps 30]   给取景器的数据：方案加每一帧镜头怎么摆（不渲染，很快）
+  yunjing ocr <图> [<图> …]                       读图上的字（整理起名用）：每张图一行 JSON {"path", "lines"}
 
 选项：
   --style  平推 | 侧滑 | 立起 | 悬浮 | 拉远揭示 | 聚光 | 放大镜 | 分层浮起 | 甩镜 | 跳切   （默认 侧滑）
@@ -102,6 +103,9 @@ func makePlan(_ a: Args) throws -> Plan {
 }
 
 func run() throws {
+    if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "ocr" {
+        return try runOcr(Array(CommandLine.arguments.dropFirst(2)))
+    }
     let a = try Args(CommandLine.arguments)
     let plan = try makePlan(a)
     if a.cmd == "preview" {

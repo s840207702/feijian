@@ -280,6 +280,59 @@ void main() {
       expect(plan.kept, hasLength(2));
     });
 
+    test('按内容起名：提示词带上听到的、画面上的字；AI 起的标题接在类型和序号后面', () {
+      final talk = f('IMG_4021.MOV', at: t0, dur: 95, speech: 0.8)..heard = '哈喽大家好，今天带你们去成都最火的一家火锅店，排队两小时';
+      final shot = f('IMG_4022.PNG', at: t0.add(const Duration(minutes: 1)), w: 1179, h: 2556)
+        ..seen = ['9:41', '美团', '订单详情', '小龙坎火锅（春熙路店）', '手机 138 1234 5678', '人均 128'];
+      final plan = tidyPlan(TidyBatch([talk, shot]), [talk, shot]);
+      final (_, user) = tidyReviewPrompt(plan);
+      expect(user, contains('IMG_4021.MOV | 口播'));
+      expect(user, contains('听到：哈喽大家好，今天带你们去成都最火的一家火锅店'));
+      expect(user, contains('画面上的字：9:41 / 美团 / 订单详情 / 小龙坎火锅（春熙路店）'));
+      expect(user, contains('手机 *********** / 人均 128'), reason: '长数字遮掉，短的（价钱、时间）照留');
+      expect(user, isNot(contains('5678')));
+      expect(user, contains('"titles"'));
+      // 没接 AI：口播按听到的第一句有内容的话起名，截图没有可用的就只有类型和序号。
+      expect(p.basenameWithoutExtension(plan.names[talk.path]!), '口播 01 今天带你们去成都最火的一家火锅店');
+      expect(p.basenameWithoutExtension(plan.names[shot.path]!), '截图 01');
+      final advice = parseTidyAdvice(
+        '{"folder":"成都火锅店探店","titles":[{"file":"IMG_4021.MOV","title":"火锅店开场"},'
+        '{"file":"IMG_4022.PNG","title":"美团订单/小龙坎"},{"file":"不存在.png","title":"x"},{"file":"IMG_4021.MOV"}]}',
+      )!;
+      expect(advice.titles['IMG_4021.MOV'], '火锅店开场');
+      expect(advice.titles['IMG_4022.PNG'], '美团订单 小龙坎', reason: '斜杠不能进文件名');
+      expect(advice.titles.containsKey('不存在.png'), isTrue, reason: '解析时都留着，放进方案时只认这批里有的');
+      tidyApplyAdvice(plan, advice);
+      expect(p.basename(plan.names[talk.path]!), '口播 01 火锅店开场.mov');
+      expect(p.basename(plan.names[shot.path]!), '截图 01 美团订单 小龙坎.png');
+    });
+
+    test('听到的起名：跳过开场白，去掉“今天聊一聊”这类引子；原名有意思的照用原名', () {
+      expect(tidyHeardTitle('大家好，我是飞哥。今天聊一聊怎么给口播视频补录？以前说错一句'), '怎么给口播视频补录');
+      expect(tidyHeardTitle('哈喽宝子们，这家火锅店真的绝了'), '这家火锅店真的绝了');
+      expect(tidyHeardTitle('嗯，啊'), '');
+      // 光一个“聊”“说”“讲”打头的不是引子；“我是”只在短句里算开场白；“欢迎”在句子中间不算。
+      expect(tidyHeardTitle('聊天记录怎么导出到电脑上'), '聊天记录怎么导出到电脑上');
+      expect(tidyHeardTitle('说明书第三页写错了'), '说明书第三页写错了');
+      expect(tidyHeardTitle('我是怎么一个月涨粉一万的'), '我是怎么一个月涨粉一万的');
+      expect(tidyHeardTitle('这家店在本地很受欢迎'), '这家店在本地很受欢迎');
+      expect(tidyHeardTitle('好，我们来说一下三脚架怎么选'), '三脚架怎么选');
+      expect(tidyHeardTitle('聊聊三脚架怎么选'), '三脚架怎么选');
+      // 识别出的逗号把话断碎了：接上（本机识别的真实输出）。
+      expect(tidyHeardTitle('hello，大家好，，今天带你们去成都，最火的一家火锅店，，排队排了两个小时'), '今天带你们去成都最火的一家火锅店');
+      expect(tidyHeardTitle('下期想做一个 300，块钱以内的提瓷器横屏，，先把这几个牌子记一下。'), '下期想做一个 300块钱以内的提');
+      expect(tidyHeardTitle('这个提词器拍完就能发，一个人也能日更'), '这个提词器拍完就能发', reason: '接上就超 16 个字，不接');
+      expect(tidyHeardTitle(null), '');
+      expect(tidyHeardTitle('这杯咖啡才3.5元'), '这杯咖啡才3.5元', reason: '点不当成扩展名');
+      expect(tidyTitle('新录音 12.m4a'), '', reason: '录音机的默认名没说内容');
+      expect(tidyTitle('New Recording 3.m4a'), '');
+      expect(tidyTitle('Screenshot 2.png'), '', reason: '去掉序号后只剩前缀');
+      expect(tidyTitle('截图(1).png'), '');
+      final named = f('提词器开箱.mov', at: t0, dur: 40, speech: 0.9)..heard = '这个提词器拍完就能发';
+      final plan = tidyPlan(TidyBatch([named]), [named]);
+      expect(p.basename(plan.names[named.path]!), '口播 01 提词器开箱.mov');
+    });
+
     test('脚本挑出的一对，AI 只补理由，留哪个不改', () {
       final a = f('magic_video_1.mp4', at: t0, dur: 6, quick: 'a', prints: [fp(10), fp(100), fp(200)]);
       final b = f(

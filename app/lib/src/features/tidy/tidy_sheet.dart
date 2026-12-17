@@ -5,10 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../services/desktop_paths.dart';
+import '../../services/model_settings.dart';
 import '../../services/thumbnails.dart';
 import '../../theme.dart';
 import '../../widgets/drop_sheet.dart';
 import '../../widgets/fj_dialog.dart';
+import '../../widgets/model_settings_dialog.dart';
 import '../../widgets/toast.dart';
 import 'tidy_controller.dart';
 
@@ -117,7 +119,15 @@ class _TidySheetState extends State<TidySheet> {
   void _back() => setState(() {
     _forward = false;
     _plan = null;
+    c.close();
   });
+
+  @override
+  void dispose() {
+    // 关掉面板：这批的读内容、问 AI 停下。
+    c.close();
+    super.dispose();
+  }
 
   Future<void> _run() async {
     final plan = _plan;
@@ -351,6 +361,65 @@ class _AiTag extends StatelessWidget {
       style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: _Tone.look, height: 1.35),
     ),
   );
+}
+
+/// 方案底下的 AI 入口：没接时写“接上 AI，按内容起名”，接了写用的哪家。点了打开“AI 模型”设置。
+class _AiEntry extends StatelessWidget {
+  const _AiEntry({required this.config, required this.problem, required this.onTap});
+
+  final ModelConfig? config;
+
+  /// 设了 AI 却连不上的原因。
+  final String? problem;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = config != null && problem == null;
+    final label = switch (config) {
+      null => '接上 AI，按内容起名',
+      final c when problem != null => '${c.provider.short} 没连上',
+      final c => 'AI 起名 · ${c.provider.short}',
+    };
+    return Tooltip(
+      message: switch (config) {
+        null => '截图、录屏、口播按内容起名；只把本机读出来的字发给 AI，原文件不上传',
+        _ when problem != null => '$problem。点这里看看设置',
+        final c => '口播开头听到的、截图录屏上的字会发给 ${c.provider.short} 起名（长串数字遮掉，原文件不上传）。点这里换一个',
+      },
+      child: Material(
+        key: const ValueKey('tidy-ai'),
+        color: on ? const Color(0xFFF4F4F6) : _Tone.aiBg,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.auto_awesome_rounded, size: 15, color: on ? const Color(0xFF9B8FC6) : _Tone.look),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: on ? FjInk.body : _Tone.look,
+                      fontWeight: on ? FontWeight.w400 : FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _AiNote extends StatelessWidget {
@@ -761,7 +830,15 @@ class _PlanViewState extends State<_PlanView> {
           ),
         ),
         _Footer(
-          left: _Place(p.dirname(c.destFor(plan))),
+          left: Row(
+            children: [
+              _Place(p.dirname(c.destFor(plan))),
+              const SizedBox(width: 8),
+              Flexible(
+                child: _AiEntry(config: c.models.load(), problem: c.aiProblem, onTap: _pickAi),
+              ),
+            ],
+          ),
           right: c.moving
               ? const _Busy('正在整理…')
               : _Primary(
@@ -781,6 +858,16 @@ class _PlanViewState extends State<_PlanView> {
     );
   }
 
+  /// 接 AI、换 AI：打开和字幕校对共用的“AI 模型”设置。设好了这一批马上按内容重新起名。
+  Future<void> _pickAi() async {
+    final c = widget.controller;
+    final config = await showModelSettingsDialog(context, c.models);
+    if (!mounted) return;
+    setState(() {});
+    // 正在读内容、问 AI 时也算数：这次完了用新设的 AI 再来一遍。
+    if (config != null) await c.review(plan);
+  }
+
   /// 在哪：“「团子素材」里”“这一批里”“下载里”。
   String _where(TidyFile f) {
     if (plan.batch.files.contains(f)) return '这一批里';
@@ -790,6 +877,8 @@ class _PlanViewState extends State<_PlanView> {
   }
 
   Widget _dest() {
+    final c = widget.controller;
+    final reading = plan.review == TidyReviewState.reading;
     final running = plan.review == TidyReviewState.running;
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
@@ -830,8 +919,10 @@ class _PlanViewState extends State<_PlanView> {
               ),
             ),
           ),
-          if (running)
-            const Padding(padding: EdgeInsets.only(right: 4), child: _AiTag('AI 在看…'))
+          if (reading && c.readTotal > 0)
+            Padding(padding: const EdgeInsets.only(right: 4), child: _AiTag('在看内容 ${c.readDone}/${c.readTotal}'))
+          else if (running)
+            const Padding(padding: EdgeInsets.only(right: 4), child: _AiTag('AI 在起名…'))
           else if (plan.folderFromAi && !_editing)
             const Padding(padding: EdgeInsets.only(right: 4), child: _AiTag('AI 起的名'))
           else if (!_editing)

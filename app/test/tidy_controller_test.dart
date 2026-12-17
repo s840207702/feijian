@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:feijian/src/features/tidy/tidy_controller.dart';
@@ -8,6 +9,7 @@ import 'package:feijian/src/services/desktop_paths.dart';
 import 'package:feijian/src/theme.dart';
 import 'package:feijian_core/feijian_core.dart';
 import 'package:feijian_engine/feijian_engine.dart';
+import 'package:feijian_online/feijian_online.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -390,4 +392,195 @@ void main() {
       expect(p.basename(c.last!.folder), '待删 2');
     });
   });
+
+  group('按内容起名', () {
+    test('听到的几句接起来：自带标点的直接接，不出现两个逗号', () {
+      expect(tidyJoinHeard(['hello，', '大家好，', '今天带你们去成都', '最火的一家火锅店。', '排队两小时']), 'hello，大家好，今天带你们去成都，最火的一家火锅店。排队两小时');
+      expect(tidyJoinHeard(['300，，块钱', ' ']), '300，块钱');
+    });
+
+    /// 一段能读的录音（正弦波）；有人说话占几成直接写在信息里（不跑断句模型）。
+    Future<TidyFile> voice(String name, {int minute = 0}) async {
+      final out = p.join(root.path, name);
+      final r = await executor.run([
+        '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=f=300:d=3', '-ac', '1', out, //
+      ]);
+      expect(r.ok, isTrue, reason: r.log);
+      return TidyFile(
+        path: out,
+        root: root.path,
+        size: File(out).lengthSync(),
+        added: DateTime(2026, 12, 15, 12, minute),
+        duration: 3,
+        speech: 0.8,
+        quick: name,
+      )..full = name;
+    }
+
+    /// 假的“听”：每个文件按它在第几格，给出那一格里说的话（时间按 42 秒一格排）。
+    TidyHear hearing(List<String> said, {List<String>? calls}) => (pcm, seconds, {onProgress, cancelled}) async {
+      calls?.add(pcm);
+      expect(File(pcm).lengthSync(), (said.length * 42 * 32000));
+      return [for (final (i, t) in said.indexed) (i * 42.0 + 0.6, t)];
+    };
+
+    TidyController make2({TidyHear? hear, TidySee? see, Future<LlmClient?> Function()? client}) {
+      final c = TidyController(
+        TidyScanner(
+          executor,
+          roots: [root.path],
+          workDir: tmp,
+          cacheFile: p.join(tmp.path, 'cache.json'),
+          hear: hear ?? hearing(const []),
+          see: see ?? (images) async => {for (final i in images) i: const <String>[]},
+        ),
+        client: client ?? () async => null,
+      );
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    test('点开一批：本机听开头（几个文件只跑一次识别）；没接 AI 按听到的起名，截图不读', () async {
+      final calls = <String>[], seen = <String>[];
+      final c = make2(
+        hear: hearing(const ['大家好，我是飞哥。今天聊聊怎么拍火锅店探店', '下期做提词器横评'], calls: calls),
+        see: (images) async {
+          seen.addAll(images);
+          return {
+            for (final i in images) i: const ['订单详情'],
+          };
+        },
+      );
+      final talk = await voice('新录音 12.m4a');
+      final memo = await voice('新录音 13.m4a', minute: 1);
+      final shot = info(make('截图 2026-12-15 12.01.png', 'png'), minute: 2);
+      final plan = tidyPlan(TidyBatch([talk, memo, shot]), [talk, memo, shot]);
+      await c.review(plan);
+      expect(calls, hasLength(1), reason: '两个文件排成一条，识别模型只加载一次');
+      expect(seen, isEmpty, reason: '没接 AI 时读了字也用不上，不读');
+      expect(plan.review, TidyReviewState.none);
+      expect(p.basename(plan.names[talk.path]!), '录音 01 怎么拍火锅店探店.m4a');
+      expect(p.basename(plan.names[memo.path]!), '录音 02 下期做提词器横评.m4a', reason: '按时间分回各自的文件');
+    });
+
+    test('接了 AI：听到的、画面上的字交给它，按它起的标题改名', () async {
+      final ai = _ContentAi();
+      final c = make2(
+        hear: hearing(const ['哈喽大家好，今天带你们去成都最火的一家火锅店']),
+        see: (images) async => {
+          for (final i in images) i: const ['9:41', '美团', '小龙坎火锅（春熙路店）'],
+        },
+        client: () async => ai,
+      );
+      final talk = await voice('IMG_4021.m4a');
+      final shot = info(make('截图 2026-12-15 12.01.png', 'png'), minute: 1);
+      final plan = tidyPlan(TidyBatch([talk, shot]), [talk, shot]);
+      final states = <TidyReviewState>[];
+      c.addListener(() => states.add(plan.review));
+      await c.review(plan);
+      expect(states, containsAllInOrder([TidyReviewState.reading, TidyReviewState.running, TidyReviewState.done]));
+      expect(ai.asked, contains('听到：哈喽大家好，今天带你们去成都最火的一家火锅店'));
+      expect(ai.asked, contains('画面上的字：9:41 / 美团 / 小龙坎火锅（春熙路店）'));
+      expect(p.basename(plan.names[talk.path]!), '录音 01 火锅店开场.m4a');
+      expect(p.basename(plan.names[shot.path]!), '截图 01 小龙坎订单.png');
+      expect(plan.folder, '成都火锅店探店');
+      expect(plan.folderFromAi, isTrue);
+      // 换一家 AI 再来一遍：AI 上次起的文件夹名不当成你改的，照样换上新的。
+      ai.folder = '火锅探店素材';
+      await c.review(plan);
+      expect(plan.folder, '火锅探店素材');
+      expect(plan.folderFromAi, isTrue);
+    });
+
+    test('听不了、读不了的不记下来，下次再试；读字的程序找不到也照常整理', () async {
+      var heard = 0, looked = 0;
+      final c = make2(
+        hear: (pcm, seconds, {onProgress, cancelled}) async {
+          heard++;
+          return null;
+        },
+        see: (images) async {
+          looked++;
+          return looked == 1 ? null : {}; // 第一次程序用不了，第二次这张读不了
+        },
+        client: () async => _ContentAi(),
+      );
+      final talk = await voice('新录音.m4a');
+      final shot = info(make('截图 2026-12-15 12.01.png', 'png'), minute: 1);
+      final plan = tidyPlan(TidyBatch([talk, shot]), [talk, shot]);
+      await c.review(plan);
+      expect(talk.heard, isNull);
+      expect(p.basename(plan.names[talk.path]!), '录音 01 火锅店开场.m4a', reason: 'AI 照样能起名（这里按文件名猜的）');
+      await c.review(plan);
+      await c.review(plan);
+      expect((heard, looked), (3, 3));
+    });
+
+    test('读内容时接上 AI：读完用 AI 再来一遍；不看这批了就停下，不问 AI', () async {
+      final ai = _ContentAi();
+      LlmClient? current;
+      final gate = Completer<void>();
+      final c = make2(
+        hear: (pcm, seconds, {onProgress, cancelled}) async {
+          await gate.future;
+          return [(0.5, '今天带你们去成都最火的一家火锅店')];
+        },
+        client: () async => current,
+      );
+      final talk = await voice('新录音.m4a');
+      final plan = c.open(TidyBatch([talk]));
+      await pumpEventQueue();
+      expect(plan.review, TidyReviewState.reading);
+      current = ai; // 在面板上接上了 AI
+      final again = c.review(plan);
+      gate.complete();
+      await again;
+      expect(ai.calls, 1, reason: '读完用新接的 AI 起名');
+      expect(p.basename(plan.names[talk.path]!), '录音 01 火锅店开场.m4a');
+
+      // 点开另一批又马上返回：不问 AI。
+      final other = await voice('新录音 9.m4a', minute: 30);
+      final plan2 = c.open(TidyBatch([other]));
+      c.close();
+      await c.review(plan2).catchError((_) {});
+      await pumpEventQueue();
+      expect(ai.calls, 1);
+      expect(plan2.review, isNot(TidyReviewState.running));
+    });
+
+    test('全部整理：点开看过的那批照看到的名字理', () async {
+      final c = make2(hear: hearing(const ['这条讲三脚架怎么选']));
+      final talk = await voice('新录音.m4a');
+      c.files = [talk];
+      c.batches = [
+        TidyBatch([talk]),
+      ];
+      final plan = c.open(c.batches.single);
+      await c.review(plan);
+      expect(p.basename(plan.names[talk.path]!), '录音 01 这条讲三脚架怎么选.m4a');
+      final r = await c.runAll();
+      expect(p.basename(r.moves.single.to), '录音 01 这条讲三脚架怎么选.m4a');
+    });
+  });
+}
+
+class _ContentAi implements LlmClient {
+  String asked = '';
+  String folder = '成都火锅店探店';
+  int calls = 0;
+
+  @override
+  String get label => '假的';
+
+  @override
+  bool get isLocalCli => false;
+
+  @override
+  Future<String> chat(List<LlmMessage> messages, {bool jsonOutput = false, LlmCancelToken? cancel}) async {
+    calls++;
+    asked = messages.last.content;
+    return '{"folder": "$folder", "notes": [], "pairs": [], "kinds": [], "titles": ['
+        '{"file": "IMG_4021.m4a", "title": "火锅店开场"}, {"file": "新录音.m4a", "title": "火锅店开场"}, '
+        '{"file": "截图 2026-12-15 12.01.png", "title": "小龙坎订单"}]}';
+  }
 }

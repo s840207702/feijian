@@ -13,17 +13,42 @@ import 'package:sherpa_onnx/sherpa_onnx.dart' as so;
 
 import '../../services/app_settings.dart';
 import '../../services/asr/asr_models.dart';
+import '../../services/asr/local_asr.dart';
 import '../../services/desktop_paths.dart';
 
+/// 听一段 16kHz 单声道 PCM 说了什么：每句的开始时间（秒）和字。听不了时返回 null（不记下来，下次再听）。
+typedef TidyHear = Future<List<(double start, String text)>?> Function(
+  String pcm,
+  double seconds, {
+  void Function(double progress)? onProgress,
+  bool Function()? cancelled,
+});
+
+/// 读几张图上的字（图片路径 → 从上到下的每一行，没字是空列表）。读不了的图不在结果里（下次再试）；
+/// 读字的程序找不到、出错时返回 null。
+typedef TidySee = Future<Map<String, List<String>>?> Function(List<String> images);
+
 /// 找文件、读文件信息：到达时间、拍摄时间、尺寸、时长、相机、画面指纹、有没有人说话。
+/// 点开一批时再读内容（[readContent]）：听开头说了什么、读画面上的字，给起名用。
 ///
 /// 读过的记在缓存里（按路径、大小、修改时间），第二次打开只读新来的，很快。
 /// 只读，不改任何文件。
 class TidyScanner {
-  TidyScanner(this.executor, {List<String>? roots, String? cacheFile, String? vadModel, this.workDir})
-    : roots = roots ?? defaultRoots(),
-      _cacheFile = cacheFile ?? p.join(p.dirname(AppSettings.instance.file.path), 'tidy_cache.json'),
-      _vadModel = vadModel; // ignore: prefer_initializing_formals
+  TidyScanner(
+    this.executor, {
+    List<String>? roots,
+    String? cacheFile,
+    String? vadModel,
+    this.workDir,
+    TidyHear? hear,
+    bool Function()? canHear,
+    TidySee? see,
+  }) : _hear = hear ?? _localHear,
+       _canHear = canHear ?? (hear == null ? () => AsrModels.instance.ready : () => true),
+       _see = see ?? _systemSee,
+       roots = roots ?? defaultRoots(),
+       _cacheFile = cacheFile ?? p.join(p.dirname(AppSettings.instance.file.path), 'tidy_cache.json'),
+       _vadModel = vadModel; // ignore: prefer_initializing_formals
 
   final MediaExecutor executor;
 
@@ -32,6 +57,18 @@ class TidyScanner {
   final String _cacheFile;
   final String? _vadModel;
   final Directory? workDir;
+  final TidyHear _hear;
+  final bool Function() _canHear;
+  final TidySee _see;
+
+  /// 一次最多听几个、读几个（一批几百个时不一直等）。
+  static const maxHear = 30, maxSee = 60;
+
+  /// 听的时候每个文件占的格子（秒）：开头 [tidyHearSeconds] 秒，后面补静音，好按时间分回各个文件。
+  static const _slot = tidyHearSeconds + 2;
+
+  /// 一次交给读字程序几张（好有进度，出错只丢这几张）。
+  static const _seeChunk = 10;
 
   /// 下载、桌面。
   static List<String> defaultRoots() => [DesktopPaths.downloads(), DesktopPaths.desktop()];
@@ -290,6 +327,184 @@ class TidyScanner {
     };
   }
 
+  /// 读内容（起名用）：有人说话的听开头 [tidyHearSeconds] 秒，[see] 为 true 时再读截图、录屏画面上的字。
+  /// 都在本机，读到的记在 [TidyFile.heard]、[TidyFile.seen] 和缓存里，再打开不重读。
+  /// [onProgress] 收到读到第几个、一共几个。读不了的跳过、不记下来，不影响整理。
+  Future<void> readContent(
+    List<TidyFile> files, {
+    bool see = false,
+    bool Function()? cancelled,
+    void Function(int done, int total)? onProgress,
+  }) async {
+    bool stop() => cancelled?.call() ?? false;
+    final cache = _cache ??= _loadCache();
+    final entries = <TidyFile, Map<String, Object?>>{};
+    for (final f in files) {
+      final Map<String, Object?>? entry;
+      try {
+        entry = cache[_key(f.path, File(f.path).statSync())];
+      } on FileSystemException {
+        continue;
+      }
+      // 没在缓存里的（拖进来还没读完之类）照样读，只是不记下来。
+      entries[f] = entry ?? <String, Object?>{};
+      if (entries[f]!['heard'] case final String h) f.heard = h.isEmpty ? null : h;
+      if (entries[f]!['seen'] case final List l) f.seen = l.isEmpty ? null : [for (final x in l) '$x'];
+    }
+    final hear = _canHear()
+        ? [
+            for (final MapEntry(key: f, value: e) in entries.entries)
+              if (tidyShouldHear(f) && !e.containsKey('heard')) f,
+          ].take(maxHear).toList()
+        : const <TidyFile>[];
+    final look = see
+        ? [
+            for (final MapEntry(key: f, value: e) in entries.entries)
+              if (tidyShouldSee(f) && !e.containsKey('seen')) f,
+          ].take(maxSee).toList()
+        : const <TidyFile>[];
+    if (hear.isEmpty && look.isEmpty) return;
+    final total = hear.length + look.length;
+    onProgress?.call(0, total);
+    final temp = await (await (workDir ?? Directory.systemTemp).create(recursive: true)).createTemp('tidy_read_');
+    try {
+      if (hear.isNotEmpty) await _hearAll(hear, entries, temp, stop, (d) => onProgress?.call(d, total));
+      if (look.isNotEmpty && !stop()) {
+        await _seeAll(look, entries, temp, stop, (d) => onProgress?.call(hear.length + d, total));
+      }
+    } finally {
+      try {
+        await temp.delete(recursive: true);
+      } on FileSystemException {
+        // 临时文件删不掉不影响结果。
+      }
+      _saveCache(cache);
+    }
+  }
+
+  /// 把要听的开头排成一条（每个占一格 [_slot] 秒），只跑一次识别：模型只加载一次，几十个也快。
+  /// 识别出的每句按开始时间分回各自的文件。
+  Future<void> _hearAll(
+    List<TidyFile> hear,
+    Map<TidyFile, Map<String, Object?>> entries,
+    Directory temp,
+    bool Function() stop,
+    void Function(int done) progress,
+  ) async {
+    const bytesPerSecond = 16000 * 2;
+    final slotBytes = (_slot * bytesPerSecond).round();
+    final joined = p.join(temp.path, 'hear.pcm');
+    final sink = File(joined).openWrite();
+    final got = <int>{}; // 抽出了声音的格子
+    try {
+      for (final (i, f) in hear.indexed) {
+        if (stop()) return;
+        final pcm = p.join(temp.path, 'h$i.pcm');
+        final args = asrAudioArgs(f.path, pcm);
+        // 只读开头：-t 写在 -i 前面，FFmpeg 读够了就停。
+        args.insertAll(args.indexOf('-i'), ['-t', '$tidyHearSeconds']);
+        final r = await executor.run(args);
+        var bytes = Uint8List(0);
+        if (r.ok && File(pcm).existsSync()) {
+          bytes = File(pcm).readAsBytesSync();
+          got.add(i);
+        }
+        if (bytes.length > slotBytes) bytes = bytes.sublist(0, slotBytes);
+        sink
+          ..add(bytes)
+          ..add(Uint8List(slotBytes - bytes.length));
+      }
+    } finally {
+      await sink.close();
+    }
+    if (got.isEmpty || stop()) return;
+    List<(double, String)>? lines;
+    try {
+      lines = await _hear(
+        joined,
+        hear.length * _slot,
+        onProgress: (x) => progress((x.clamp(0.0, 1.0) * hear.length).floor()),
+        cancelled: stop,
+      );
+    } catch (_) {
+      lines = null;
+    }
+    if (lines == null || stop()) return;
+    final texts = <int, List<String>>{};
+    for (final (start, text) in lines) {
+      final t = text.trim();
+      if (t.isNotEmpty) (texts[(start / _slot).floor()] ??= []).add(t);
+    }
+    for (final i in got) {
+      final clean = tidyJoinHeard(texts[i] ?? const []);
+      entries[hear[i]]!['heard'] = clean;
+      hear[i].heard = clean.isEmpty ? null : clean;
+    }
+    progress(hear.length);
+  }
+
+  /// 读截图、录屏上的字：录屏取 4 成处的一帧，图片直接读；每次交给读字程序 [_seeChunk] 张。
+  Future<void> _seeAll(
+    List<TidyFile> look,
+    Map<TidyFile, Map<String, Object?>> entries,
+    Directory temp,
+    bool Function() stop,
+    void Function(int done) progress,
+  ) async {
+    var done = 0;
+    for (var from = 0; from < look.length; from += _seeChunk) {
+      if (stop()) return;
+      final images = <TidyFile, String>{};
+      for (final (j, f) in look.skip(from).take(_seeChunk).indexed) {
+        if (f.media == TidyMedia.photo) {
+          images[f] = f.path;
+          continue;
+        }
+        final png = p.join(temp.path, 's${from + j}.png');
+        final at = (f.duration * 0.4).toStringAsFixed(2);
+        final r = await executor.run(['-y', '-loglevel', 'error', '-ss', at, '-i', f.path, '-frames:v', '1', png]);
+        if (r.ok && File(png).existsSync()) images[f] = png;
+      }
+      final read = images.isEmpty ? const <String, List<String>>{} : await _see(images.values.toList());
+      if (read == null) return; // 读字的程序用不了：这次不读了，下次再试
+      for (final MapEntry(key: f, value: image) in images.entries) {
+        final lines = read[image];
+        if (lines == null) continue; // 这张读不了，下次再试
+        entries[f]!['seen'] = lines;
+        f.seen = lines.isEmpty ? null : lines;
+      }
+      done += math.min(_seeChunk, look.length - from);
+      progress(done);
+    }
+  }
+
+  /// 用字幕那套本机识别听。
+  static Future<List<(double, String)>?> _localHear(
+    String pcm,
+    double seconds, {
+    void Function(double progress)? onProgress,
+    bool Function()? cancelled,
+  }) async {
+    if (!AsrModels.instance.ready) return null;
+    final t = await LocalAsr().transcribe(pcm, duration: seconds, onProgress: onProgress, isCancelled: cancelled);
+    return [for (final l in t.lines) (l.start, l.fullText)];
+  }
+
+  /// 用随包的小程序读字（`yunjing ocr`：Mac 是系统的文字识别，Windows 是系统的 OCR）。一次最多等一分钟。
+  static Future<Map<String, List<String>>?> _systemSee(List<String> images) async {
+    final bin = tidyOcrBinary();
+    if (bin == null) return null;
+    final r = await runWithApp(
+      bin,
+      ['ocr', ...images],
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+      timeout: const Duration(minutes: 1),
+    );
+    if (r.exitCode != 0) return null;
+    return parseTidyOcr(r.stdout as String);
+  }
+
   /// 快速指纹撞上的几个，再读整个文件比一遍（[TidyFile.full]）；只有整个内容一样才算一模一样。
   /// 一次一个文件地读，不会同时读一堆大文件。算过的记着（路径、大小、改动时间都没变就不再读）。
   Future<void> confirmSame(Iterable<TidyFile> files) async {
@@ -374,19 +589,28 @@ class TidyScanner {
   static TidyFile _fromJson(String path, String root, FileStat stat, Map<String, Object?> j) {
     DateTime? t(Object? v) => v is int ? DateTime.fromMillisecondsSinceEpoch(v) : null;
     return TidyFile(
-      path: path,
-      root: root,
-      size: stat.size,
-      added: t(j['added']) ?? stat.changed,
-      shot: t(j['shot']),
-      width: j['w'] as int?,
-      height: j['h'] as int?,
-      duration: (j['dur'] as num?)?.toDouble() ?? 0,
-      camera: j['cam'] as String?,
-      speech: (j['speech'] as num?)?.toDouble(),
-      quick: j['quick'] as String?,
-      prints: [for (final s in (j['prints'] as List?) ?? const []) base64.decode(s as String)],
-    );
+        path: path,
+        root: root,
+        size: stat.size,
+        added: t(j['added']) ?? stat.changed,
+        shot: t(j['shot']),
+        width: j['w'] as int?,
+        height: j['h'] as int?,
+        duration: (j['dur'] as num?)?.toDouble() ?? 0,
+        camera: j['cam'] as String?,
+        speech: (j['speech'] as num?)?.toDouble(),
+        quick: j['quick'] as String?,
+        prints: [for (final s in (j['prints'] as List?) ?? const []) base64.decode(s as String)],
+      )
+      // 点开过、读过内容的（全部整理时不再读，读过的照样用来起名）。
+      ..heard = switch (j['heard']) {
+        final String h when h.isNotEmpty => h,
+        _ => null,
+      }
+      ..seen = switch (j['seen']) {
+        final List l when l.isNotEmpty => [for (final x in l) '$x'],
+        _ => null,
+      };
   }
 
   Map<String, Map<String, Object?>> _loadCache() {
@@ -404,6 +628,17 @@ class TidyScanner {
   }
 
   void _saveCache(Map<String, Map<String, Object?>> cache) {
+    // 另一个地方（AI 工具、另开的非剪）可能也写过：把那边新读的并进来，不把它盖掉。
+    for (final MapEntry(:key, :value) in _loadCache().entries) {
+      final mine = cache[key];
+      if (mine == null) {
+        cache[key] = value;
+      } else {
+        for (final MapEntry(key: k, value: v) in value.entries) {
+          mine.putIfAbsent(k, () => v);
+        }
+      }
+    }
     // 只留还在的文件。
     cache.removeWhere((k, _) => !File(k.substring(0, k.indexOf('|'))).existsSync());
     try {
@@ -453,4 +688,41 @@ double _speechRatio(String pcm, String model) {
   } finally {
     vad.free();
   }
+}
+
+/// 读字的小程序：环境变量 `FEIJIAN_YUNJING`（开发用）→ 程序旁边（打包脚本放进去的，和运镜是同一个）。
+String? tidyOcrBinary() {
+  final env = Platform.environment['FEIJIAN_YUNJING'];
+  if (env != null && File(env).existsSync()) return env;
+  final bundled = p.join(p.dirname(Platform.resolvedExecutable), Platform.isWindows ? 'yunjing.exe' : 'yunjing');
+  return File(bundled).existsSync() ? bundled : null;
+}
+
+/// `yunjing ocr` 的输出：每张图一行 JSON {"path", "lines"}；读不了的是 {"path", "error"}，和认不出的行一样跳过。
+Map<String, List<String>> parseTidyOcr(String out) {
+  final m = <String, List<String>>{};
+  for (final line in const LineSplitter().convert(out)) {
+    try {
+      final j = jsonDecode(line);
+      if (j is Map && j['path'] is String && j['lines'] is List) {
+        m[j['path'] as String] = [
+          for (final l in j['lines'] as List)
+            if (l is String && l.trim().isNotEmpty) l.trim(),
+        ];
+      }
+    } on FormatException {
+      // 不是 JSON 的行（警告之类）跳过。
+    }
+  }
+  return m;
+}
+
+/// 把听到的几句接成一段：识别出的句子自己带了标点的直接接，没带的补个逗号（不出现“，，”）。
+String tidyJoinHeard(List<String> lines) {
+  final b = StringBuffer();
+  for (final l in lines.map((l) => l.trim()).where((l) => l.isNotEmpty)) {
+    if (b.isNotEmpty && !RegExp(r'[。！？!?，,；;：:、]$').hasMatch(b.toString())) b.write('，');
+    b.write(l);
+  }
+  return b.toString().replaceAllMapped(RegExp(r'([，,])[，,]+'), (m) => m[1]!);
 }

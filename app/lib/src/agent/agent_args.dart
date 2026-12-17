@@ -36,6 +36,13 @@ class AgentParam {
     'description': about,
   });
 
+  /// 一组“键 → 文字”，例如原文件路径 → 新标题。
+  factory AgentParam.texts(String about) => AgentParam._({
+    'type': 'object',
+    'additionalProperties': {'type': 'string'},
+    'description': about,
+  });
+
   final Map<String, Object?> schema;
   final bool required;
 }
@@ -114,6 +121,17 @@ class AgentArgs {
   }
 
   String? path(String key) => has(key) ? _path('${_values[key]}') : null;
+
+  /// 一组“键 → 文字”。
+  Map<String, String> texts(String key) {
+    if (!has(key)) return const {};
+    final raw = _values[key];
+    if (raw is! Map) throw AgentProblem('“$key”要写成 {"键": "文字", …}');
+    return {
+      for (final MapEntry(:key, :value) in raw.entries)
+        if (value is String && value.trim().isNotEmpty) '$key': value.trim(),
+    };
+  }
 
   /// 画面里的几块。
   List<List<double>> boxes(String key) {

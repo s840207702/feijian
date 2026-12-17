@@ -90,11 +90,18 @@ class TidyController extends ChangeNotifier {
     ModelSettings? models,
     Future<LlmClient?> Function()? client,
     Future<void> Function(List<String> paths)? toTrash,
-  }) : _client = client ?? (() => _defaultClient(models ?? ModelSettings())),
+  }) : models = models ?? ModelSettings(),
+       _clientOverride = client,
        _toTrash = toTrash ?? moveToTrash;
 
   final TidyScanner scanner;
-  final Future<LlmClient?> Function() _client;
+
+  /// 用哪个 AI（和字幕校对共用的“AI 模型”设置；整理面板上的入口打开的就是它）。
+  final ModelSettings models;
+  final Future<LlmClient?> Function()? _clientOverride;
+
+  /// 设了 AI 却连不上（缺 key、本机找不到命令）时的原因，面板上的入口照实写；连上了或没设是 null。
+  String? aiProblem;
 
   /// 放进废纸篓（测试里换成假的，不动系统的废纸篓）。
   final Future<void> Function(List<String> paths) _toTrash;
@@ -118,11 +125,13 @@ class TidyController extends ChangeNotifier {
   bool _disposed = false;
   bool _again = false;
 
-  static Future<LlmClient?> _defaultClient(ModelSettings s) async {
-    if (s.load() == null) return null;
+  Future<LlmClient?> _defaultClient() async {
+    aiProblem = null;
+    if (models.load() == null) return null;
     try {
-      return await s.createClient();
-    } on LlmException {
+      return await models.createClient();
+    } on LlmException catch (e) {
+      aiProblem = e.message;
       return null;
     }
   }
@@ -156,12 +165,15 @@ class TidyController extends ChangeNotifier {
           '${f.root}/$top',
   }.length;
 
-  /// 全部整理：每一批照默认方案理（不等 AI），合成一个结果，撤销时一起撤。没挪成的也合在一起。
+  /// 全部整理：点开看过的批照你看到的方案理（起的名、挑的留哪个都算），没点开的照默认方案理（不等 AI）。
+  /// 合成一个结果，撤销时一起撤。没挪成的也合在一起。
   Future<TidyResult> runAll() async {
+    await _stopReview();
     final all = TidyResult(root: dest, folder: dest, moves: const []);
     var sum = all;
     for (final b in [...batches]) {
-      sum = _merge(sum, await run(tidyPlan(b, files), refreshAfter: false));
+      final seen = _opened[_batchKey(b)];
+      sum = _merge(sum, await run(seen ?? tidyPlan(b, files), refreshAfter: false));
       last = sum;
     }
     last = sum;
@@ -231,32 +243,122 @@ class TidyController extends ChangeNotifier {
     return tidyPlan(batch, [...others, ...got]);
   }
 
-  /// 点开一批：定出方案，然后让 AI 复核（没设置 AI 就跳过）。
+  /// 点开看过的批的方案（按这批有哪些文件记）：全部整理时照你看到的理。
+  final _opened = <String, TidyPlan>{};
+  static String _batchKey(TidyBatch b) => ([for (final f in b.files) f.path]..sort()).join('\n');
+
+  /// 正在看的那批：只有它在读内容、问 AI。点开别的、返回列表、关掉、开始挪时换掉，原来的那次停下。
+  TidyPlan? _active;
+
+  /// 正在读内容、问 AI 的方案，和这次的结束（挪文件前等它停下，免得 Windows 上文件还被占着）。
+  final _reviewing = <TidyPlan, Future<void>>{};
+
+  /// 复核时又要求重来的（读内容时接上了 AI）：这次完了再来一遍。
+  final _reviewAgain = <TidyPlan>{};
+  LlmCancelToken? _aiCancel;
+
+  /// 点开一批：定出方案，然后在本机读内容、让 AI 复核（没设置 AI 就只读内容）。
   TidyPlan open(TidyBatch batch) {
     final plan = tidyPlan(batch, files);
+    _opened[_batchKey(batch)] = plan;
+    _active = plan;
     unawaited(review(plan));
     return plan;
   }
 
-  /// AI 复核：起文件夹名、挑出规则漏掉的。出错不影响整理。
-  Future<void> review(TidyPlan plan) async {
-    final LlmClient? client;
+  /// 不看这批了（返回列表、关掉面板）：它的读内容、问 AI 停下。
+  void close() {
+    _active = null;
+    _aiCancel?.cancel();
+  }
+
+  /// 停下正在做的复核，等它真停了（正在读的那个文件读完）。
+  Future<void> _stopReview() async {
+    close();
+    await Future.wait([..._reviewing.values]);
+  }
+
+  /// 有没有接 AI（整理面板上的入口写“接上 AI”还是用的哪家）。
+  Future<LlmClient?> client() async {
     try {
-      client = await _client();
+      return await (_clientOverride ?? _defaultClient)();
     } catch (_) {
-      return;
+      return null;
     }
-    if (client == null || _disposed) return;
-    plan.review = TidyReviewState.running;
+  }
+
+  /// 读内容读到第几个、一共几个（面板上写“在看内容 3/8”）。只算正在看的那批。
+  int readDone = 0, readTotal = 0;
+
+  /// 先在本机读内容（有人说话的听开头，接了 AI 时再读截图、录屏上的字），再让 AI 复核：
+  /// 按内容给每个文件起短标题、起文件夹名、挑出规则漏掉的。没接 AI 时按听到的第一句起名。出错不影响整理。
+  /// 正在复核的这批时再叫（读内容时接上了 AI），等这次完了再来一遍。
+  Future<void> review(TidyPlan plan) {
+    if (_reviewing[plan] case final running?) {
+      _reviewAgain.add(plan);
+      return running;
+    }
+    _active ??= plan;
+    return _reviewing[plan] = _reviewLoop(plan);
+  }
+
+  Future<void> _reviewLoop(TidyPlan plan) async {
+    try {
+      do {
+        _reviewAgain.remove(plan);
+        await _review(plan);
+      } while (_reviewAgain.contains(plan) && _live(plan));
+    } finally {
+      _reviewAgain.remove(plan);
+      _reviewing.remove(plan);
+    }
+  }
+
+  bool _live(TidyPlan plan) => !_disposed && _active == plan;
+
+  Future<void> _review(TidyPlan plan) async {
+    final ai = await client();
+    if (!_live(plan)) return;
+    plan.review = TidyReviewState.reading;
+    readDone = readTotal = 0;
     _notify();
     try {
+      await scanner.readContent(
+        plan.batch.files,
+        see: ai != null,
+        cancelled: () => !_live(plan),
+        onProgress: (d, t) {
+          if (!_live(plan)) return;
+          readDone = d;
+          readTotal = t;
+          _notify();
+        },
+      );
+    } catch (_) {
+      // 读不了内容就照原来的名字理。
+    }
+    if (!_live(plan) || ai == null) {
+      // 没接 AI 或者不看这批了：名字按听到的起，标签收掉。
+      if (plan.review == TidyReviewState.reading) plan.review = TidyReviewState.none;
+      _notify();
+      return;
+    }
+    plan.review = TidyReviewState.running;
+    _notify();
+    final cancel = _aiCancel = LlmCancelToken();
+    try {
       final (system, user) = tidyReviewPrompt(plan);
-      final text = await client.chat([LlmMessage('system', system), LlmMessage('user', user)], jsonOutput: true);
+      final text = await ai.chat(
+        [LlmMessage('system', system), LlmMessage('user', user)],
+        jsonOutput: true,
+        cancel: cancel,
+      );
+      if (cancel.isCancelled || !_live(plan)) throw const LlmCancelled();
       final advice = parseTidyAdvice(text);
       if (advice == null) throw const FormatException();
-      // 复核时用户已经改了文件夹名的，不盖掉。
+      // 复核时你已经改了文件夹名的，不盖掉（AI 上一次起的名字不算你改的）。
       final typed = plan.folder;
-      final userEdited = typed != tidyDefaultFolder(plan.batch);
+      final userEdited = !plan.folderFromAi && typed != tidyDefaultFolder(plan.batch);
       tidyApplyAdvice(plan, advice);
       if (userEdited) {
         plan
@@ -264,8 +366,13 @@ class TidyController extends ChangeNotifier {
           ..folderFromAi = false;
       }
       plan.review = TidyReviewState.done;
+    } on LlmCancelled {
+      // 不看这批了、开始挪了：照现在的名字。
+      plan.review = plan.folderFromAi ? TidyReviewState.done : TidyReviewState.none;
     } catch (_) {
       plan.review = TidyReviewState.failed;
+    } finally {
+      if (identical(_aiCancel, cancel)) _aiCancel = null;
     }
     _notify();
   }
@@ -273,6 +380,12 @@ class TidyController extends ChangeNotifier {
   /// 照方案挪文件：理好的进 `整理/<文件夹>/`，待删的进 `整理/待删/`。原地改名（同一个盘），不复制。
   /// 有挪不成的不停下：别的照样挪，没挪成的留在原处，连原因一起记在结果里（复审 B09）。
   Future<TidyResult> run(TidyPlan plan, {bool refreshAfter = true}) async {
+    // 先停下读内容、问 AI，等正在读的那个读完（Windows 上读着的文件挪不动），照这一刻的名字挪。
+    if (_reviewing.isNotEmpty) {
+      moving = true;
+      _notify();
+      await _stopReview();
+    }
     final root = _rootFor(plan), folder = destFor(plan);
     final trash = {for (final f in plan.trashed) f.path};
     final exact = {for (final d in plan.dups) d.file.path: d.same.path};

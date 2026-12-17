@@ -140,6 +140,75 @@ class TidyFile {
   bool get landscape => (width ?? 0) > (height ?? 0);
 
   late final TidyKind kind = tidyKindOf(this);
+
+  /// 本机听出来的开头几十秒说了什么（有人说话的视频、录音）；没听、听不了为 null。
+  String? heard;
+
+  /// 本机从画面上读出来的字，一行一条（截图、录屏、图片）；没读、读不了为 null。
+  List<String>? seen;
+}
+
+/// 读内容时听开头多少秒。
+const tidyHearSeconds = 40.0;
+
+/// 有人说话占几成以上才去听（只有几句环境里的人声的实拍不听）。
+const tidyHearSpeech = 0.2;
+
+/// 要不要听这个文件开头说了什么：有人说话的视频、录音。
+bool tidyShouldHear(TidyFile f) => f.media != TidyMedia.photo && (f.speech ?? 0) >= tidyHearSpeech;
+
+/// 要不要读这个文件画面上的字：只读截图、录屏。
+/// 别的图不读：相机拍的多半没字；没有相机信息的图（微信存的图之类）里常有证件、发票、聊天记录，不往外发。
+bool tidyShouldSee(TidyFile f) => switch (f.kind) {
+  TidyKind.screenshot || TidyKind.screenRec => true,
+  _ => false,
+};
+
+/// 开场白：句子以这些开头的，不拿来当名字。“我是”只在短句里算（“我是飞哥”），“我是怎么做到的”照用。
+final _greeting = RegExp(r'^(大家好|哈喽|嗨|hello|hi\b|欢迎|各位|朋友们|老铁|宝子|家人们)', caseSensitive: false);
+bool _isGreeting(String t) => _greeting.hasMatch(t) || (t.startsWith('我是') && t.runes.length <= 6);
+
+/// “今天跟大家聊一聊”这类引子：去掉，后面的才是内容（“怎么给口播补录”）。
+final _leadIn = RegExp(
+  r'^(那么|那|好的?|今天|这期|这一期|这次|本期)?(我们|咱们|我)?(就|来|再)?(给大家|跟大家|和大家)?(来)?(聊聊|说说|讲讲|聊|说|讲|分享)(一下|一聊|一说|一讲)?',
+);
+
+/// 去掉引子。光一个“聊”“说”“讲”“分享”打头不算引子（“聊天记录怎么导出”“说明书写错了”“讲究火候”）：
+/// 前面得有“今天”“我们”“给大家”之类，或者后面跟着“一下”，或者是“聊聊”这样叠着说的。
+String _stripLeadIn(String t) {
+  final m = _leadIn.firstMatch(t);
+  if (m == null) return t;
+  final before = [for (var i = 1; i <= 5; i++) m.group(i)].any((g) => g != null);
+  final verb = m.group(6)!;
+  final lead = before || m.group(7) != null || const {'聊聊', '说说', '讲讲'}.contains(verb);
+  return lead ? t.substring(m.end).trim() : t;
+}
+
+/// 发给 AI 之前把长串数字遮掉（手机号、身份证号、银行卡号、订单号）：起名用不上，也不该发出去。
+String tidyMaskDigits(String s) => s.replaceAllMapped(RegExp(r'\d[\d\s\-]{5,}\d'), (m) {
+  final digits = m[0]!.replaceAll(RegExp(r'\D'), '');
+  return digits.length >= 7 ? '*' * digits.length : m[0]!;
+});
+
+/// 没有 AI 时用听到的起名：开头第一句有内容的话（跳过“大家好，我是…”这类开场白），最长 16 个字。听不出来返回空。
+String tidyHeardTitle(String? heard) {
+  if (heard == null) return '';
+  for (final sentence in heard.split(RegExp(r'[。！？!?\n]+'))) {
+    final parts = [for (final x in sentence.split(RegExp(r'[，,；;：:、]+'))) x.trim()]..removeWhere((x) => x.isEmpty);
+    for (final (i, part) in parts.indexed) {
+      var t = _stripLeadIn(part);
+      if (t.runes.length < 4 || _isGreeting(t)) continue;
+      // 识别出的逗号常把一句话断得太碎（“今天带你们去成都，最火的一家火锅店”“300，块钱”）：
+      // 同一句里太短的接上后面的，接上不超过 16 个字才接；数字被断开的总是接上。
+      for (final next in parts.skip(i + 1)) {
+        final cut = RegExp(r'\d$').hasMatch(t);
+        if (!cut && (t.runes.length >= 12 || t.runes.length + next.runes.length > 16)) break;
+        t = '$t$next';
+      }
+      return tidyTextTitle(t);
+    }
+  }
+  return '';
 }
 
 /// 认类型：全是本地规则（文件名、尺寸、有没有相机信息、有没有人说话）。
@@ -320,8 +389,11 @@ int? tidyAlike(TidyFile a, TidyFile b) {
 
 /// 没意思的原名：IMG_1234、一串乱码、ScreenRecording_… 这种，不留。
 final _junkName = RegExp(
-  r'^(IMG|DSC|DJI|VID|PXL|MVIMG|GOPR|GH\d|DSCF|P\d{6,}|WechatIMG|mmexport|Screenshot|ScreenRecording|Screen Recording)[\s_\-\d]|'
-  r'^(截屏|截图|屏幕截图|录屏|屏幕录制)[\s_\-\d]|'
+  // 去掉末尾序号后只剩前缀的（“Screenshot 2”→“Screenshot”）也算
+  r'^(IMG|DSC|DJI|VID|PXL|MVIMG|GOPR|GH\d|DSCF|P\d{6,}|WechatIMG|mmexport|Screenshot|ScreenRecording|Screen Recording)([\s_\-\d]|$)|'
+  r'^(截屏|截图|屏幕截图|录屏|屏幕录制)([\s_\-\d]|$)|'
+  // 手机录音机的默认名（“新录音 12”“New Recording 3”）：没说内容
+  r'^(新录音|录音|语音备忘录|New Recording|Voice Memo|Recording)(\s*\d+)?$|'
   r'^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-|'
   r'^[0-9a-f]{24,}$|^[A-Za-z0-9_\-]{18,26}$|^(视频|video|magic_video|exec|fei-clipboard|watermark)[\-_]|^[A-Z]\d{2,3}$|'
   r'^\d+$',
@@ -342,6 +414,9 @@ String tidyTitle(String name, {int max = 24}) {
   final at = cut.lastIndexOf(RegExp(r'[，,。！!？?；;：:\s]'));
   return (at >= max ~/ 2 ? cut.substring(0, at) : cut).trim();
 }
+
+/// 一句话（听到的、AI 起的）整理成能放进文件名的标题：斜杠换成空格，点照留（“3.5 元”不当成扩展名），最长 [max] 个字。
+String tidyTextTitle(String text, {int max = 16}) => tidyTitle('${text.replaceAll(RegExp(r'[\\/]'), ' ')}.t', max: max);
 
 /// 一天里的哪段：凌晨、上午、中午、下午、晚上。
 String tidyDayPart(DateTime t) => switch (t.hour) {
@@ -412,6 +487,9 @@ class TidyPlan {
   /// AI 改过类型的（文件路径 → 类型）。
   Map<String, TidyKind> kindFixes = const {};
 
+  /// AI 按内容起的短标题（文件路径 → 标题）。
+  Map<String, String> titles = const {};
+
   /// AI 复核到哪了。
   TidyReviewState review = TidyReviewState.none;
 
@@ -437,7 +515,9 @@ class TidyPlan {
     for (final f in kept) {
       final k = kindOf(f);
       final n = seq[k] = (seq[k] ?? 0) + 1;
-      final title = tidyTitle(f.name);
+      // AI 起的 > 原名里有意思的字 > 本机听到的第一句。
+      final own = tidyTitle(f.name);
+      final title = titles[f.path] ?? (own.isNotEmpty ? own : tidyHeardTitle(f.heard));
       out[f.path] = '${k.label} ${_two(n)}${title.isEmpty ? '' : ' $title'}${f.ext}';
     }
     return out;
@@ -456,7 +536,8 @@ class TidyPlan {
   }
 }
 
-enum TidyReviewState { none, running, done, failed }
+/// AI 复核到哪了：[reading] 是本机在听、在读内容（还没问 AI）。
+enum TidyReviewState { none, reading, running, done, failed }
 
 /// 定出一批的方案：一模一样的（和这批里的、和别处的比，包括你建好的文件夹）进待删，很像的配成对。
 /// [others] 是扫到的所有文件（含子文件夹里的）。
@@ -563,7 +644,8 @@ const tidyTrashFolder = '待删';
       '- ${f.name} | ${f.kind.label} | ${f.media.name}${f.duration > 0 ? ' ${clock(f.duration)}' : ''}'
           '${f.width != null ? ' ${f.width}x${f.height}' : ''}'
           '${f.speech != null ? ' | 说话占比 ${(f.speech! * 100).round()}%' : ''}'
-          ' | 拍摄 ${t(f.when)}${f.camera != null ? ' | ${f.camera}' : ''}',
+          ' | 拍摄 ${t(f.when)}${f.camera != null ? ' | ${f.camera}' : ''}'
+          '${_content(f)}',
   ];
   final pairs = [for (final pr in plan.pairs) '- ${pr.a.name} 和 ${pr.b.name}'];
   final dups = [for (final d in plan.dups) '- ${d.file.name}（和 ${p.basename(d.same.path)} 一模一样）'];
@@ -582,16 +664,33 @@ ${pairs.isEmpty ? '' : '\n脚本觉得很像、要用户挑留哪个的：\n${pa
   "folder": "给这一批起的文件夹名，6～14 个字，说清是什么内容（看文件名猜；看不出就用“几月几日 + 类型”，不要编）",
   "notes": ["最多 2 句、每句 30 字以内，只写真正有用的发现，例如“口播和后面的截图、录屏是一套”；没有就空数组"],
   "pairs": [{"a": "文件名", "b": "文件名", "keep": "留哪个的文件名", "why": "20 字以内的理由"}],
-  "kinds": [{"file": "文件名", "kind": "改成的类型", "why": "理由"}]
+  "kinds": [{"file": "文件名", "kind": "改成的类型", "why": "理由"}],
+  "titles": [{"file": "文件名", "title": "4～12 个字，说清这个文件讲的、拍的是什么"}]
 }
 pairs 写两种：脚本挑出的很像的，看文件名、时长说一句留哪个更好；脚本漏掉的、明显是同一段录了两遍或同一张改了两版的（例如名字只差一个“2”、时长接近）。没有就空数组。
-kinds 只写脚本明显认错的，没有就空数组。''';
+kinds 只写脚本明显认错的，没有就空数组。
+titles 给每个文件起一个短标题，会接在“口播 01”这样的类型和序号后面当新名字：看“听到”“画面上的字”和原名，说清内容（例如“火锅店开场”“美团订单页”），
+不要写类型、日期、序号，不要“大家好”这类开场白；原名本来就说清了内容的照用原名；什么都看不出来的不写。文件夹名也照内容起。''';
   return (system, user);
+}
+
+/// 给 AI 看的内容：听到的（最多 120 字）、画面上的字（最多 8 行、100 字）。都没有时为空。
+String _content(TidyFile f) {
+  String cut(String s, int n) => s.runes.length <= n ? s : '${String.fromCharCodes(s.runes.take(n))}…';
+  final heard = tidyMaskDigits(f.heard?.trim() ?? '');
+  final seen = tidyMaskDigits((f.seen ?? const []).map((l) => l.trim()).where((l) => l.isNotEmpty).take(8).join(' / '));
+  return '${heard.isEmpty ? '' : ' | 听到：${cut(heard, 120)}'}${seen.isEmpty ? '' : ' | 画面上的字：${cut(seen, 100)}'}';
 }
 
 /// AI 复核的结果。
 class TidyAdvice {
-  const TidyAdvice({this.folder, this.notes = const [], this.pairs = const [], this.kinds = const {}});
+  const TidyAdvice({
+    this.folder,
+    this.notes = const [],
+    this.pairs = const [],
+    this.kinds = const {},
+    this.titles = const {},
+  });
 
   final String? folder;
   final List<String> notes;
@@ -601,6 +700,9 @@ class TidyAdvice {
 
   /// 文件名 → 类型。
   final Map<String, TidyKind> kinds;
+
+  /// 文件名 → 短标题。
+  final Map<String, String> titles;
 }
 
 /// 解析 AI 的回答（容忍前后多了字、包了 ```json）。解析不了返回 null。
@@ -636,6 +738,12 @@ TidyAdvice? parseTidyAdvice(String text) {
     ].take(2).toList(),
     pairs: pairs,
     kinds: kinds,
+    titles: {
+      for (final e in (json['titles'] is List ? json['titles'] as List : const []))
+        if (e is Map)
+          if ((str(e['file']), str(e['title'])) case (final f?, final t?))
+            if (tidyTextTitle(t) case final clean when clean.isNotEmpty) f: clean,
+    },
   );
 }
 
@@ -677,6 +785,10 @@ void tidyApplyAdvice(TidyPlan plan, TidyAdvice advice) {
   plan.pairs = [...plan.pairs, ...added];
   plan.kindFixes = {
     for (final MapEntry(:key, :value) in advice.kinds.entries)
+      if (byName[key] case final f?) f.path: value,
+  };
+  plan.titles = {
+    for (final MapEntry(:key, :value) in advice.titles.entries)
       if (byName[key] case final f?) f.path: value,
   };
 }

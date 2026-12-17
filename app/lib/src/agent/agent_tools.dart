@@ -1167,7 +1167,8 @@ class AgentTools {
     title: '整理：出方案',
     about:
         '把散在“下载”和“桌面”上的视频、照片、录音理清楚：按时间分批，每批放哪个文件夹、改成什么名字、哪些是一模一样的重复。'
-        '只出方案，不动文件。也可以给 paths，只理那个文件夹或那几个文件。',
+        '只出方案，不动文件。也可以给 paths，只理那个文件夹或那几个文件。'
+        '最近 3 批的每个文件带着在本机听到的开头（heard）、截图录屏上的字（seen），可以照内容在 tidy_apply 的 titles 里起名。',
     params: {'paths': AgentParam.paths('只理这些文件或这个文件夹；不给就看“下载”和“桌面”', required: false)},
     readOnly: true,
     run: (a, job) async {
@@ -1181,6 +1182,12 @@ class AgentTools {
       }
       job.check();
       if (plans.isEmpty) return const AgentResult('没有要理的视频、照片、录音。');
+      // 在本机读内容：有人说话的听开头，截图、录屏读画面上的字（起名用，原文件不出这台电脑）。
+      // 只读最近的 3 批（每批最多听 30 个、读 60 张），下载里攒了几十批时不让这一步跑上半小时；读过的记着，下次很快。
+      for (final plan in plans.take(3)) {
+        await c.scanner.readContent(plan.batch.files, see: true, cancelled: () => job.cancelled);
+        job.check();
+      }
       _plans.clear();
       final lines = <String>[], rows = <Map<String, Object?>>[];
       for (final plan in plans) {
@@ -1196,7 +1203,13 @@ class AgentTools {
           'plan': id,
           'folder': c.destFor(plan),
           'files': [
-            for (final f in plan.kept) {'from': f.path, 'name': names[f.path]},
+            for (final f in plan.kept)
+              {
+                'from': f.path,
+                'name': names[f.path],
+                if (f.heard case final h?) 'heard': h.length > 200 ? '${h.substring(0, 200)}…' : h,
+                if (f.seen case final s?) 'seen': s.take(12).toList(),
+              },
           ],
           'duplicates': [
             for (final d in plan.dups) {'from': d.file.path, 'sameAs': d.same.path},
@@ -1218,12 +1231,23 @@ class AgentTools {
     params: {
       'plan': AgentParam.text('方案编号，例如 p1', required: true),
       'folder': AgentParam.text('换个文件夹名，例如“12-07 咖啡馆探店”；不给就用方案里的'),
+      'titles': AgentParam.texts('按内容起名：原文件路径 → 4～12 个字的标题（例如“火锅店开场”），会接在“口播 01”这样的类型和序号后面；不给的照方案里的名字'),
     },
     run: (a, job) async {
       final c = await _tidyController();
       final id = a.text('plan')!, plan = _plans[id];
       if (plan == null) throw AgentProblem('没有方案 $id（挪过了或者过期了），重新用 tidy_plan 出一份');
       if (a.text('folder') case final name?) plan.folder = name;
+      final given = a.texts('titles');
+      if (given.isNotEmpty) {
+        plan.titles = {
+          ...plan.titles,
+          for (final f in plan.batch.files)
+            for (final MapEntry(:key, :value) in given.entries)
+              if (p.equals(key, f.path))
+                if (tidyTextTitle(value) case final t when t.isNotEmpty) f.path: t,
+        };
+      }
       final r = await c.run(plan, refreshAfter: false);
       _plans.remove(id);
       if (r.moves.isNotEmpty) _moved.add(r);

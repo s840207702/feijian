@@ -30,13 +30,17 @@ Future<ProcessResult> runWithApp(
   List<String> arguments, {
   Encoding stdoutEncoding = systemEncoding,
   Encoding stderrEncoding = systemEncoding,
+  Duration? timeout,
 }) async {
   final process = await Process.start(executable, arguments);
   endWithApp(process);
   unawaited(process.stdin.close().catchError((_) {}));
   final out = process.stdout.transform(stdoutEncoding.decoder).join();
   final err = process.stderr.transform(stderrEncoding.decoder).join();
+  // 给了 [timeout] 时，到点还没结束就结束它（退出码当作失败）。
+  final timer = timeout == null ? null : Timer(timeout, process.kill);
   final code = await process.exitCode;
+  timer?.cancel();
   return ProcessResult(process.pid, code, await out, await err);
 }
 
