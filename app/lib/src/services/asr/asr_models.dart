@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:feijian_engine/feijian_engine.dart' show runWithApp;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path/path.dart' as p;
 
@@ -225,7 +226,7 @@ class AsrModels {
     try {
       final archive = p.join(tmp.path, 'pack.tar.bz2');
       await _fetch(url, archive, report, cancel);
-      final r = await Process.run('tar', ['-xjf', archive, '-C', tmp.path, for (final f in files) f.tar!.member]);
+      final r = await runWithApp('tar', ['-xjf', archive, '-C', tmp.path, for (final f in files) f.tar!.member]);
       if (r.exitCode != 0) return false;
       for (final f in files) {
         final from = File(p.join(tmp.path, f.tar!.member));

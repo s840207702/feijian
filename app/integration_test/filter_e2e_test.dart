@@ -18,7 +18,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as p;
 
 /// 在真实桌面 App 里跑过滤（5.34.0 的样子）：海报 → 找停顿 → 面板（三个模式写剪完多长）→ 剪好；
-/// 批量里夹一个分不出停顿的文件，面板上写出来、跳过。每一步截图。
+/// 批量里夹一个分不出停顿的文件，面板上写出来、没补录就跳过。每一步截图。
 ///
 /// flutter test integration_test/filter_e2e_test.dart -d macos --dart-define=FEIJIAN_E2E_OUT=/path/to/output_dir
 ///

@@ -22,16 +22,20 @@ abstract interface class YtDlp {
 /// 调用 yt-dlp 可执行文件。参数与 4.0 的 `ydl_opts` 对应：
 /// `bv*+ba/b/best`、文件名用标题、不下载播放列表、重试 2 次、超时 15 秒；合并音视频用随包的 ffmpeg。
 class ProcessYtDlp implements YtDlp {
-  ProcessYtDlp(this.executable, {this.ffmpegPath});
+  ProcessYtDlp(this.executable, {this.ffmpegPath, this.onStart});
 
   final String executable;
   final String? ffmpegPath;
+
+  /// 下载程序启动后叫一次（软件用它让下载跟着自己一起结束）。
+  final void Function(Process process)? onStart;
 
   /// 查找顺序：环境变量 `FEIJIAN_YTDLP` → 程序目录（随包分发）→ 系统 PATH。找不到返回 null。
   static Future<ProcessYtDlp?> locate({
     String? ffmpegPath,
     Map<String, String>? environment,
     String? executablePath,
+    void Function(Process process)? onStart,
   }) async {
     final env = environment ?? Platform.environment;
     final name = Platform.isWindows ? 'yt-dlp.exe' : 'yt-dlp';
@@ -44,7 +48,7 @@ class ProcessYtDlp implements YtDlp {
       if (c != name && !File(c).existsSync()) continue;
       try {
         final r = await Process.run(c, ['--version']);
-        if (r.exitCode == 0) return ProcessYtDlp(c, ffmpegPath: ffmpegPath);
+        if (r.exitCode == 0) return ProcessYtDlp(c, ffmpegPath: ffmpegPath, onStart: onStart);
       } on ProcessException {
         continue;
       }
@@ -116,7 +120,7 @@ class ProcessYtDlp implements YtDlp {
   static const downloadTimeout = Duration(minutes: 30);
 
   /// 边跑边一行一行读输出：[onLine] 认出是进度的行返回 true，不放进结果里。
-  static Future<ProcessResult> _runWithTimeout(
+  Future<ProcessResult> _runWithTimeout(
     String exe,
     List<String> args, {
     required Encoding stdoutEncoding,
@@ -124,6 +128,7 @@ class ProcessYtDlp implements YtDlp {
     bool Function(String line)? onLine,
   }) async {
     final process = await Process.start(exe, args);
+    onStart?.call(process);
     Future<String> collect(Stream<List<int>> stream, Encoding encoding) async {
       final buf = StringBuffer();
       await for (final line in stream.transform(encoding.decoder).transform(const LineSplitter())) {

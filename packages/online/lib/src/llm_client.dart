@@ -192,7 +192,11 @@ enum CliAgentKind {
 abstract final class CliProcesses {
   static final _running = <Process>{};
 
+  /// 启动后交给上层（App 里接的是 Windows 上跟着非剪一起结束）：闪退、被任务管理器结束时 [killAll] 来不及跑。
+  static void Function(Process process)? onStart;
+
   static void track(Process process) {
+    onStart?.call(process);
     _running.add(process);
     process.exitCode.whenComplete(() => _running.remove(process));
   }

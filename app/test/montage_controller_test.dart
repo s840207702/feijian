@@ -10,11 +10,15 @@ import 'package:feijian_engine/feijian_engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
-/// 不跑 ffmpeg：文件名里的数字就是时长（秒），含 broken 的读不出；运行时写一个小文件当输出。
+/// 不跑 ffmpeg：文件名里的数字就是时长（秒），含 broken 的读不出，含 busy 的前 [busyTimes] 次读不出；运行时写一个小文件当输出。
 /// 文件名含 longaudio 的：音轨比画面长 4 秒（容器时长 = 画面 + 4）；含 rot 的：横屏编码 + 旋转 90°。
 class FakeExecutor implements MediaExecutor {
   final runs = <List<String>>[];
   String? failEncoder;
+
+  /// 文件名含 busy 的，前几次读不出（像被别的软件占着）。
+  int busyTimes = 0;
+  final probes = <String, int>{};
 
   /// 前 [holdAfter] 条成片立即完成，之后的等 [gate] 放行。
   int? holdAfter;
@@ -30,7 +34,9 @@ class FakeExecutor implements MediaExecutor {
   @override
   Future<ProbeResult> probe(String path) async {
     final name = p.basenameWithoutExtension(path);
-    if (name.contains('broken')) throw const ProcessException('ffprobe', [], 'Invalid data');
+    final times = probes[name] = (probes[name] ?? 0) + 1;
+    if (name.contains('broken')) throw const ProbeFailedException('ffprobe', [], 'Invalid data', 1);
+    if (name.contains('busy') && times <= busyTimes) throw const ProcessException('ffprobe', [], '拒绝访问', 5);
     final seconds = int.parse(RegExp(r'(\d+)$').firstMatch(name)!.group(1)!);
     final longAudio = name.contains('longaudio');
     return ProbeResult(
@@ -177,6 +183,37 @@ void main() {
     final msg = await controller.setSource(source);
     expect(msg, contains('broken.mp4'));
     expect(controller.clipCount, 3);
+  });
+
+  test('一时读不出的过一会儿再读一次，好了就照常用；坏文件不重读', () async {
+    MontageController.retryDelay = Duration.zero;
+    executor.busyTimes = 1;
+    await File(p.join(source, 'busy6.mp4')).create();
+    await File(p.join(source, 'broken.mp4')).create();
+    final msg = await controller.setSource(source);
+    expect(controller.clipCount, 4);
+    expect(controller.unreadable, ['broken.mp4']);
+    expect(msg, '有 1 个视频读不出时长，已跳过\nbroken.mp4：${ProbeProblem.broken.advice}');
+    expect(executor.probes['busy6'], 2);
+    expect(executor.probes['broken'], 1);
+  });
+
+  test('都读不出：按原因归到一起，写明怎么办，不显示成已就绪', () async {
+    MontageController.retryDelay = Duration.zero;
+    executor.busyTimes = 9;
+    final dir = Directory(p.join(tmp.path, '都不行'))..createSync();
+    for (final n in ['busy1', 'busy2', 'busy3', 'broken']) {
+      File(p.join(dir.path, '$n.mp4')).createSync();
+    }
+    expect(
+      await controller.setSource(dir.path),
+      '4 个视频都读不出时长\n'
+      'busy1.mp4、busy2.mp4 等 3 个：${ProbeProblem.tool.advice}\n'
+      'broken.mp4：${ProbeProblem.broken.advice}',
+    );
+    expect(controller.source, isNull);
+    expect(controller.scanning, isFalse);
+    expect(executor.probes['busy1'], 2, reason: '只再试一次');
   });
 
   test('目录里没有视频', () async {

@@ -339,9 +339,10 @@ String? buildFilterComplex(
   final fpsText = fps == fps.roundToDouble() ? fps.toStringAsFixed(0) : fps.toStringAsFixed(6);
   if (video) {
     final tail = videoTailPad > 0 ? ',tpad=stop_mode=clone:stop_duration=${videoTailPad.toStringAsFixed(6)}' : '';
-    partsV.add('[0:V:0]fps=$fpsText$tail,split=$n${[for (var i = 0; i < n; i++) '[vs$i]'].join()}');
+    // 画面、声音晚开始的，前面补上，和找停顿时的时间轴一样从 0 算（5.54.6，原来第一段会音画错开）。
+    partsV.add('[0:V:0]fps=$fpsText:start_time=0$tail,split=$n${[for (var i = 0; i < n; i++) '[vs$i]'].join()}');
   }
-  partsA.add('[0:a:0]asplit=$n${[for (var i = 0; i < n; i++) '[as$i]'].join()}');
+  partsA.add('[0:a:0]aresample=async=1:first_pts=0,asplit=$n${[for (var i = 0; i < n; i++) '[as$i]'].join()}');
   for (final (i, (s, e)) in valid.indexed) {
     final dur = math.max(0.001, e - s);
     final fade = math.min(mode.fadeMs / 1000.0, math.max(0.001, dur / 2.0));
@@ -405,7 +406,7 @@ List<String> filterDetectAudioArgs(String input, String output) => [
 /// 后者 10 秒 536MB；veryfast crf20 是 22 秒 198MB，画质比 ultrafast crf18 更接近 medium（和转换页改尺寸同一档）。
 ///
 /// 滤镜写在 [filterScript] 文件里由 FFmpeg 读取：停顿多的长视频滤镜有几万字，Windows 命令行最长 32767 字符。
-List<String> filterVideoArgs(String input, String output, String filterScript, FilterMode mode) => [
+List<String> filterVideoArgs(String input, String output, String filterScript) => [
   '-y',
   '-loglevel',
   'error',
@@ -480,16 +481,19 @@ String filterOutputExtension(String input, {required bool video}) {
 /// 批量的文件夹：`非丨过滤导出_20261129_183005`（5.34.0 起和觅音一样，以前是 `已过滤_精炼_时间`）。
 const String filterBatchFolderPrefix = '非丨过滤导出';
 
+/// 只换补录、不剪停顿的成品叫 `采访_已补录.mp4`（5.53.0）。
+const String filterPatchedName = '已补录';
+
 /// 成品路径：`文件夹/采访_精炼.mp4`（5.34.0 起，以前是 `已过滤_精炼_95s_采访_时间.mp4`）；
 /// 重名或者会盖掉原文件时加 `_1`、`_2`。
 String filterOutputPath(
   String input,
   String folder,
-  FilterMode mode, {
+  FilterMode? mode, {
   required String extension,
   required bool Function(String) taken,
 }) {
-  final base = '${p.basenameWithoutExtension(input)}_${mode.shortName}';
+  final base = '${p.basenameWithoutExtension(input)}_${mode?.shortName ?? filterPatchedName}';
   var candidate = p.join(folder, '$base$extension');
   for (var i = 1; taken(candidate) || p.equals(candidate, input); i++) {
     candidate = p.join(folder, '${base}_$i$extension');
@@ -507,8 +511,12 @@ bool isFilterOutput(String path, {String? root}) {
   final parts = p.split(rel);
   if (parts.any((part) => part.startsWith('已过滤_'))) return true;
   if (parts.take(parts.length - 1).any((part) => part.startsWith('${filterBatchFolderPrefix}_'))) return true;
+  // 整个文件夹拖进来时，补录存下的 WAV、只换了补录的成品不再剪；单独拖进来的照样能接着剪。
+  if (root != null && _patchOutput.hasMatch(p.basename(path))) return true;
   return _outputStem.hasMatch(p.basenameWithoutExtension(path));
 }
+
+final RegExp _patchOutput = RegExp(r'(_补录_\d{2,}\.wav|_已补录(_\d+)?\.[^.]+)$', caseSensitive: false);
 
 /// 批量时保持原有目录结构：相对于所有输入文件的共同目录。
 String filterBasePath(List<String> files) {

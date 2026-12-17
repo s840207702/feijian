@@ -1,4 +1,3 @@
-import 'package:feijian_core/feijian_core.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -35,6 +34,9 @@ class FilterPageState extends State<FilterPage> {
   /// 集成测试用：桌面拖放无法在测试里模拟。
   @visibleForTesting
   Future<void> debugHandlePaths(List<String> paths) => _handle(paths);
+
+  @visibleForTesting
+  bool get debugBusy => _controller.busy;
 
   @override
   void dispose() {
@@ -76,23 +78,19 @@ class FilterPageState extends State<FilterPage> {
       );
       return;
     }
-    // 没有停顿也可能有说错重来的：去口误开着时照样打开面板。
-    if (!FilterMode.values.any(scan.worth) && !FilterController.retakesOn) {
-      showToast(context, usable.length == 1 ? '几乎没有停顿，不用剪' : '这些文件都几乎没有停顿，不用剪');
-      return;
-    }
+    // 没有停顿也照样打开面板（三个模式上写着“几乎没有停顿”）：可能有说错重来的，或者就是来补录一句的。
     await Thumbnails.waitFor(Future.wait([early, Thumbnails.instance.prepare(context, files.take(6))]));
     if (!mounted) return;
-    final mode = await showFilterDialog(context, scan, controller: c, last: FilterController.lastMode);
-    if (mode == null || !mounted) return;
+    final choice = await showFilterDialog(context, scan, controller: c, last: FilterController.lastMode);
+    if (choice == null || !mounted) return;
     final FilterOutcome outcome;
     try {
-      outcome = await c.run(scan, mode);
+      outcome = await c.run(scan, choice.mode);
     } on FilterException catch (e) {
       if (mounted) await showErrorDialog(context, '无法处理', e.message);
       return;
     }
-    if (mounted) await _done(outcome, skipped: scan.problems.length);
+    if (mounted) await _done(outcome, skipped: scan.skipped(choice.mode));
   }
 
   Future<void> _done(FilterOutcome o, {required int skipped}) async {

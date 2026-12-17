@@ -142,10 +142,10 @@ void main() {
       final f = buildFilterComplex(segs, 3, FilterMode.refined, video: true, frameRate: 25)!;
       expect(
         f,
-        '[0:V:0]fps=25,split=2[vs0][vs1];'
+        '[0:V:0]fps=25:start_time=0,split=2[vs0][vs1];'
         '[vs0]trim=start=0.460000:end=1.120000,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=0.010000[v0];'
         '[vs1]trim=start=1.960000:end=2.620000,setpts=PTS-STARTPTS[v1];'
-        '[0:a:0]asplit=2[as0][as1];'
+        '[0:a:0]aresample=async=1:first_pts=0,asplit=2[as0][as1];'
         '[as0]atrim=start=0.460000:end=1.120000,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.0060,'
         'afade=t=out:st=0.654000:d=0.0060,apad=pad_dur=0.010000[a0];'
         '[as1]atrim=start=1.960000:end=2.620000,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.0060,'
@@ -156,7 +156,7 @@ void main() {
       // 读不准的帧率按 30；声音比画面长时最后一帧延长。
       expect(
         buildFilterComplex(segs, 3, FilterMode.refined, video: true, frameRate: 1000, videoTailPad: 1.5),
-        startsWith('[0:V:0]fps=30,tpad=stop_mode=clone:stop_duration=1.500000,split=2'),
+        startsWith('[0:V:0]fps=30:start_time=0,tpad=stop_mode=clone:stop_duration=1.500000,split=2'),
       );
       expect(countRemovedSegments(segs, 3), 3, reason: '开头、中间、结尾各一段');
       expect(estimateFilteredDuration(segs, 3, FilterMode.refined), closeTo(0.66 + 0.66 + 0.01, 1e-9));
@@ -171,9 +171,7 @@ void main() {
     });
 
     test('参数：三个模式都是 veryfast crf20（又快又小）；音频按扩展名选编码器', () {
-      for (final m in FilterMode.values) {
-        expect(filterVideoArgs('i.mp4', 'o.mp4', 'F', m), containsAllInOrder(['-preset', 'veryfast', '-crf', '20']));
-      }
+      expect(filterVideoArgs('i.mp4', 'o.mp4', 'F'), containsAllInOrder(['-preset', 'veryfast', '-crf', '20']));
       expect(filterAudioArgs('i.mp3', 'o.mp3', 'F'), containsAllInOrder(['libmp3lame', '-q:a', '2']));
       expect(filterAudioArgs('i.wav', 'o.wav', 'F'), contains('pcm_s16le'));
       expect(filterAudioArgs('i.wav', 'o.wav', 'F', sourceBits: 24), contains('pcm_s24le'));
@@ -199,6 +197,10 @@ void main() {
       expect(isFilterOutput('/素材/非丨过滤导出_20261212_101010/子/a.mp4', root: '/素材'), isTrue);
       expect(isFilterOutput('/素材/采访.mp4', root: '/素材'), isFalse);
       expect(isFilterOutput('/素材/精炼.mp4', root: '/素材'), isFalse);
+      expect(isFilterOutput('/素材/采访_补录_01.wav', root: '/素材'), isTrue);
+      expect(isFilterOutput('/素材/采访_已补录.mp4', root: '/素材'), isTrue);
+      expect(isFilterOutput('/素材/采访_已补录.mp4'), isFalse, reason: '单独拖进来的接着剪停顿');
+      expect(isFilterOutput('/素材/采访_补录.mp4', root: '/素材'), isFalse, reason: '可能是自己起的名字');
     });
 
     test('双声道按平均能量算：反相的声音不会抵消', () {

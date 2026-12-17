@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:feijian_core/feijian_core.dart';
 import 'package:feijian_engine/feijian_engine.dart';
@@ -15,6 +16,7 @@ import '../features/miyin/sound_controller.dart';
 import '../features/montage/montage_controller.dart';
 import '../features/protect/phone_frame_painter.dart';
 import '../features/protect/protect_controller.dart';
+import '../features/record/record_controller.dart';
 import '../features/review/review_controller.dart';
 import '../features/split/split_controller.dart';
 import '../features/subtitle/subtitle_controller.dart';
@@ -53,6 +55,7 @@ class AgentTools {
     _split,
     _montage,
     _filter,
+    _patch,
     _sync,
     _subtitle,
     _watermark,
@@ -669,6 +672,113 @@ class AgentTools {
         throw AgentProblem(e.message);
       } finally {
         c.dispose();
+      }
+    },
+  );
+
+  // ---------- 补录 ----------
+
+  late final _patch = AgentTool(
+    name: 'patch_line',
+    title: '补录',
+    about:
+        '把一条录好的声音换进口播里：说错的一句换掉，或者漏掉的一句插进去。给原片、新录的声音和时间（秒），切口自动挪到附近最安静的地方，'
+        '响度自动对齐原片那附近。视频的画面：换一句时跟着快放或慢放到一样长，插一句时停在前一帧。'
+        '哪句在几秒先用 subtitle 出字幕看。原片不动，成品另存；不剪停顿，要剪的再用 trim_pauses。',
+    params: {
+      'path': AgentParam.text('原片（视频或音频）的完整路径', required: true),
+      'audio': AgentParam.text('新录的那句声音文件的完整路径，首尾空白会自动裁掉', required: true),
+      'start': AgentParam.number('从第几秒换；只给 start 就是在这里插一句', min: 0, required: true),
+      'end': AgentParam.number('换到第几秒，不给就是插入', min: 0),
+      'match_loudness': AgentParam.flag('响度对齐原片，默认对齐'),
+      'denoise': AgentParam.flag('给新录的声音降噪，默认不降；底噪比原片大时会在结果里提醒'),
+      'output_dir': _output,
+    },
+    run: (a, job) async {
+      final engine = await _ready();
+      final path = a.path('path')!, audio = a.path('audio')!;
+      final start = a.number('start')!, end = a.number('end');
+      if (end != null && end - start < 0.1) throw const AgentProblem('“end”要比“start”大');
+      final denoise = a.flag('denoise');
+      if (denoise && !SoundModels.instance.denoiseReady) {
+        throw const AgentProblem('降噪模型还没下载：先在非剪的觅音里用一次降噪，或者不降噪');
+      }
+      final dir = a.outputDir(_base);
+      final c = FilterController(engine, outputBase: () => dir);
+      job.onCancel(c.cancel);
+      RecordController? take;
+      final temp = await Directory.systemTemp.createTemp('feijian_patch_');
+      try {
+        // 只补录、不剪停顿：一直在说话、有配乐分不出停顿的也能补。
+        final scan = await c.scan([path], patchOnly: true);
+        job.check();
+        if (scan == null) throw const AgentProblem('已停下');
+        final f = scan.items.single;
+        if (!f.ok) throw AgentProblem(f.problem!);
+        if (start > f.duration || (end ?? 0) > f.duration + 0.5) {
+          throw AgentProblem('时间超出了原片，原片一共 ${_seconds(f.duration)}');
+        }
+        // 片尾那句的结束时间超了一点会按片尾算，算完太短的照样不收（不然悄悄变成插入）。
+        if (end != null && math.min(end, f.duration) - start < 0.1) {
+          throw AgentProblem('“start”离片尾太近，原片一共 ${_seconds(f.duration)}');
+        }
+        final target = end == null
+            ? f.insertTarget(start)
+            : f.replaceTarget(start, math.min(end, f.duration), before: math.max(0, start - 0.5), after: end + 0.5);
+        take = RecordController(executor: engine.executor!, target: target, workRoot: temp);
+        await take.prepare();
+        final made = await take.importTake(audio);
+        take
+          ..setMatchLoudness(a.flag('match_loudness', or: true))
+          ..setDenoise(denoise);
+        job.check();
+        final wav = p.join(temp.path, 'patch.wav');
+        final seconds = await take.export(wav);
+        job.check(); // 处理新录的声音时喊停的，不再出整条片子
+        f.addPatch(LinePatch(target, wav, seconds));
+        final gain = take.gainOf(made);
+        final r = await c.run(scan, null);
+        if (r.cancelled) throw const AgentProblem('已停下，做了一半的已删掉');
+        if (r.errors.isNotEmpty) throw AgentProblem(r.errors.first.$2);
+        final out = r.results.single;
+        return AgentResult(
+          '${target.insert ? '在 ${_clock(target.start)} 插进了一句' : '换掉了 ${_clock(target.start)}～${_clock(target.end)} 那句'}，'
+          '新的 ${_seconds(seconds)}，全片从 ${_seconds(out.originalSeconds)} 变成 ${_seconds(out.processedSeconds)}。',
+          outputs: [out.output],
+          notes: [
+            if (gain != 0) '新录的${gain > 0 ? '调大' : '调小'}了 ${gain.abs().toStringAsFixed(1)} dB，和前后一样响',
+            if (take.denoiseAdvised && !denoise) '新录的底噪比原片大，听得出来的话加上 denoise 再做一次',
+            ?switch (made.flaw) {
+              final flaw? => '新录的声音$flaw',
+              null => null,
+            },
+          ],
+          data: {
+            'start': _round(target.start),
+            'end': _round(target.end),
+            'patch': _round(seconds),
+            'gain_db': gain,
+            'seconds': _round(out.originalSeconds),
+            'result': _round(out.processedSeconds),
+          },
+        );
+      } on FilterException catch (e) {
+        throw AgentProblem(e.message);
+      } on RecordException catch (e) {
+        throw AgentProblem(e.message);
+      } finally {
+        take?.dispose();
+        c.dispose();
+        // 等录音那边松开锁、删完自己的文件夹（Windows 上开着的文件删不掉）。
+        await take?.closed;
+        for (var i = 0; i < 5 && temp.existsSync(); i++) {
+          try {
+            await temp.delete(recursive: true);
+          } on FileSystemException {
+            // 临时文件删不掉不影响结果；Windows 上过一会儿再试。
+            await Future<void>.delayed(Duration(milliseconds: 150 * (i + 1)));
+          }
+        }
       }
     },
   );

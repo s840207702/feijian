@@ -344,7 +344,7 @@ class YunjingController extends ChangeNotifier {
     final input = source ?? await _writePlan();
     // 图带着方向标记时，有的格式取景器自己读不出方向：小程序会把摆正的图另存在这里（复审 W01）。
     final turned = source == null ? null : File(p.join(_work.path, 'still_$mine.png'));
-    final r = await Process.run(
+    final r = await runWithApp(
       bin,
       [
         'preview',
@@ -637,6 +637,7 @@ class YunjingController extends ChangeNotifier {
       return '运镜小程序打不开：${e.message}';
     }
     _process = proc;
+    endWithApp(proc);
     final err = StringBuffer();
     final errDone = proc.stderr.transform(utf8.decoder).forEach(err.write);
     await proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).forEach((line) {

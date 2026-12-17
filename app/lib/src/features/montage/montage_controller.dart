@@ -128,6 +128,10 @@ class MontageController extends ChangeNotifier {
   /// 读不出时长、被跳过的素材文件名。
   List<String> get unreadable => _unreadable;
 
+  /// 读不出的素材里，过一会儿可能就好的（被占用、硬盘没响应）隔多久再读一次。
+  @visibleForTesting
+  static Duration retryDelay = const Duration(seconds: 1);
+
   double? get targetSeconds {
     final v = double.tryParse(targetText.trim());
     return v == null || !v.isFinite || v <= 0 ? null : v;
@@ -234,46 +238,69 @@ class MontageController extends ChangeNotifier {
       if (id != _scanId) return null;
       final files = selectMontageFiles(relative);
       final clips = <MontageClip>[];
-      final unreadable = <String>[];
-      var next = 0;
-      Future<void> worker() async {
-        // 期间换了目录（id 变了）就停下，不再为旧目录探测剩下的文件。
-        while (next < files.length && id == _scanId) {
-          final rel = files[next++];
-          final full = p.join(path, rel);
-          try {
-            final probe = await executor.probe(full);
-            // 可用时长取视频流本身的时长：音轨比画面长时，多出来的部分没有画面可取。
-            final seconds = probe.videoDuration ?? (probe.duration?.inMicroseconds ?? 0) / 1e6;
-            if (!probe.hasVideo || seconds <= 0) {
-              unreadable.add(p.basename(rel));
-              continue;
-            }
-            clips.add(
-              MontageClip(
-                path: full,
-                relativePath: rel,
-                duration: seconds,
-                width: probe.displayWidth,
-                height: probe.displayHeight,
-                hasAudio: probe.hasAudio,
-                bitRate: probe.videoBitRate,
-                codec: probe.videoCodec,
-                hdr: HdrTransfer.of(probe.colorTransfer),
-                startOffset: probe.videoStartOffset,
-              ),
-            );
-          } catch (_) {
-            unreadable.add(p.basename(rel));
+      var problems = <String, ProbeProblem>{};
+      Future<void> read(String rel) async {
+        final full = p.join(path, rel);
+        try {
+          final probe = await executor.probe(full);
+          // 可用时长取视频流本身的时长：音轨比画面长时，多出来的部分没有画面可取。
+          final seconds = probe.videoDuration ?? (probe.duration?.inMicroseconds ?? 0) / 1e6;
+          if (!probe.hasVideo || seconds <= 0) {
+            problems[rel] = probe.hasVideo ? ProbeProblem.noDuration : ProbeProblem.noPicture;
+            return;
           }
+          clips.add(
+            MontageClip(
+              path: full,
+              relativePath: rel,
+              duration: seconds,
+              width: probe.displayWidth,
+              height: probe.displayHeight,
+              hasAudio: probe.hasAudio,
+              bitRate: probe.videoBitRate,
+              codec: probe.videoCodec,
+              hdr: HdrTransfer.of(probe.colorTransfer),
+              startOffset: probe.videoStartOffset,
+            ),
+          );
+        } catch (e) {
+          problems[rel] = await ProbeProblem.of(e, full);
         }
       }
 
-      await Future.wait(List.generate(4, (_) => worker()));
+      Future<void> readAll(List<String> list) {
+        var next = 0;
+        Future<void> worker() async {
+          // 期间换了目录（id 变了）就停下，不再为旧目录探测剩下的文件。
+          while (next < list.length && id == _scanId) {
+            await read(list[next++]);
+          }
+        }
+
+        return Future.wait(List.generate(4, (_) => worker()));
+      }
+
+      await readAll(files);
+      final again = [
+        for (final rel in files)
+          if (problems[rel]?.passing ?? false) rel,
+      ];
+      if (again.isNotEmpty && id == _scanId) {
+        await Future<void>.delayed(retryDelay);
+        problems = {
+          for (final e in problems.entries)
+            if (!e.value.passing) e.key: e.value,
+        };
+        await readAll(again);
+      }
       if (id != _scanId) return null; // 期间又换了目录
       // 并发读取完成的先后不固定，按相对路径排好，保证每次结果一样。
       clips.sort((a, b) => naturalCompare(a.relativePath, b.relativePath));
-      _unreadable = unreadable;
+      final unreadable = [
+        for (final rel in files)
+          if (problems.containsKey(rel)) rel,
+      ];
+      _unreadable = [for (final rel in unreadable) p.basename(rel)];
       if (clips.isEmpty) {
         // 没有可用素材：不显示成“已就绪”，清掉选择。
         _source = null;
@@ -281,11 +308,11 @@ class MontageController extends ChangeNotifier {
         if (files.isEmpty) {
           return unreadableDirs.isEmpty ? '输入文件夹及一级子目录中未找到任何视频文件！' : '素材目录读取失败：${unreadableDirs.take(3).join('、')}';
         }
-        return '${files.length} 个视频都读不出时长：${unreadable.take(3).join('、')}';
+        return '${files.length} 个视频都读不出时长\n${_reasons(unreadable, problems)}';
       }
       _clips = clips;
       final warnings = [
-        if (unreadable.isNotEmpty) '有 ${unreadable.length} 个视频读不出时长，已跳过：${unreadable.take(3).join('、')}',
+        if (unreadable.isNotEmpty) '有 ${unreadable.length} 个视频读不出时长，已跳过\n${_reasons(unreadable, problems)}',
         if (unreadableDirs.isNotEmpty) '有 ${unreadableDirs.length} 个子目录读取失败，已跳过：${unreadableDirs.take(3).join('、')}',
       ];
       return warnings.isEmpty ? null : warnings.join('\n');
@@ -301,6 +328,24 @@ class MontageController extends ChangeNotifier {
         _notify();
       }
     }
+  }
+
+  /// 读不出的素材按原因归到一起，一种原因一行：哪几个、为什么、怎么办。最多三种，多的写个数。
+  static String _reasons(List<String> files, Map<String, ProbeProblem> problems) {
+    final groups = <ProbeProblem, List<String>>{};
+    // 不同子文件夹里有同名的：带上文件夹，分得清是哪一个（5.54.6）。
+    final names = files.map(p.basename).toList();
+    for (final rel in files) {
+      final name = p.basename(rel);
+      (groups[problems[rel]!] ??= []).add(names.where((n) => n == name).length > 1 ? rel : name);
+    }
+    final sorted = groups.entries.toList()..sort((a, b) => b.value.length.compareTo(a.value.length));
+    final rest = sorted.skip(3).fold(0, (n, e) => n + e.value.length);
+    return [
+      for (final e in sorted.take(3))
+        '${e.value.take(2).join('、')}${e.value.length > 2 ? ' 等 ${e.value.length} 个' : ''}：${e.key.advice}',
+      if (rest > 0) '另外 $rest 个是别的原因',
+    ].join('\n');
   }
 
   String? setExport(String path) {

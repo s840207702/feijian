@@ -13,6 +13,7 @@ import '../../widgets/poster_drop_zone.dart';
 import '../../widgets/toast.dart';
 import 'miyin_controller.dart';
 import '../convert/convert_output.dart';
+import '../record/record_dialog.dart';
 import 'sound_controller.dart';
 import 'sound_dialog.dart';
 
@@ -130,6 +131,13 @@ class MiyinPageState extends State<MiyinPage> {
     }
   }
 
+  /// 录一段：录好存到共用的存放位置，在访达里选中它。
+  Future<void> _record() async {
+    final made = await showRecordDialog(context, engine: widget.engine);
+    if (made == null || DesktopPaths.suppressAutoReveal) return;
+    await DesktopPaths.revealFile(made.path);
+  }
+
   Future<void> _pickFiles() async {
     final files = await FilePicker.pickFiles(dialogTitle: '选择视频或音频');
     final paths = files.map((f) => f.path).whereType<String>().toList();
@@ -154,7 +162,16 @@ class MiyinPageState extends State<MiyinPage> {
             onTap: isDesktop ? null : _pickFiles,
             // 处理时底部是停止按钮，提示先收起来。
             hint: _sound.busy || _controller.encoding ? null : (isDesktop ? '拖入视频或音频，提取音频、统一音量、降噪、分离人声' : '点击选择视频或音频'),
+            // 海报上有要点的按钮，鼠标挪过去时海报不跟着歪。
+            followMouse: false,
             overlay: [
+              if (!_sound.busy && !_sound.inspecting && !_controller.encoding && !_controller.preparing && isDesktop)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 52,
+                  child: Center(child: RecordEntry(onTap: widget.engine.isAvailable ? _record : null)),
+                ),
               if (_sound.busy || _controller.encoding)
                 Positioned(
                   left: 0,

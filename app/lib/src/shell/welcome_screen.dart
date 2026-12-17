@@ -23,7 +23,7 @@ class WelcomeScreen extends StatelessWidget {
       'https://www.douyin.com/user/MS4wLjABAAAAK9MpBWTPOfLlQLEtZ6O6tRtdFtoyGxAMNT6nuizwhhA?from_tab_name=main',
     ),
     // 视频号主页不能分享链接，用一条视频的分享链接代替：电脑上打开后扫码。
-    _Platform('去视频号关注', 'assets/platform/channels.png', 'https://weixin.qq.com/sph/AYITN5UvSC'),
+    _Platform('去视频号关注', 'assets/platform/channels.png', 'https://weixin.qq.com/sph/ApBIKri1TF'),
     // 公众号没有可直接关注的网页：打开这篇带公众号名片的文章，点名片即可关注。
     _Platform('去公众号关注', 'assets/platform/wechat.png', 'https://mp.weixin.qq.com/s/DT3eZ82-WumQiEJJPZopTA'),
     _Platform('去 B 站关注', 'assets/platform/bilibili.png', 'https://space.bilibili.com/197829704'),

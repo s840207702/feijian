@@ -6,6 +6,7 @@
 library;
 
 export 'src/binaries.dart';
+export 'src/child_guard.dart';
 export 'src/encoder_probe.dart';
 export 'src/file_collector.dart';
 export 'src/file_ops.dart';
@@ -13,6 +14,7 @@ export 'src/job_queue.dart';
 export 'src/keyframes.dart';
 export 'src/media_executor.dart';
 export 'src/pdf_tool.dart';
+export 'src/probe_problem.dart';
 export 'src/process_executor.dart';
 export 'src/progress_parser.dart';
 export 'src/windows_args.dart';

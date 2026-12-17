@@ -48,7 +48,14 @@ class MontagePageState extends State<MontagePage> {
     if (message != null && mounted) showToast(context, message);
   }
 
-  Future<void> _setSource(String path) async => _toast(await _controller.setSource(path));
+  Future<void> _setSource(String path) async {
+    final problem = await _controller.setSource(path);
+    if (problem == null || !mounted) return;
+    final lines = problem.split('\n');
+    if (lines.length == 1) return _toast(problem);
+    // 哪几个视频读不出来、为什么、怎么办，有好几句：轻提示一闪就没了，还会盖住按钮，用对话框。
+    await showInfoDialog(context, lines.first, lines.skip(1).join('\n\n'), tone: FjTone.warning);
+  }
 
   Future<void> _pickSource() async {
     final uri = await FilePicker.pickDirectory(dialogTitle: '选择素材目录');

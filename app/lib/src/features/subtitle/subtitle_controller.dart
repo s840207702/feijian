@@ -157,7 +157,9 @@ class SubtitleController extends ChangeNotifier {
   static VideoDownloader _defaultDownloader(EngineService engine) {
     SmartVideoDownloader? cached;
     return (text, dir, {onProgress}) async {
-      cached ??= SmartVideoDownloader(ytDlp: await ProcessYtDlp.locate(ffmpegPath: engine.ffmpegPath));
+      cached ??= SmartVideoDownloader(
+        ytDlp: await ProcessYtDlp.locate(ffmpegPath: engine.ffmpegPath, onStart: endWithApp),
+      );
       return cached!.download(text, dir, onProgress: onProgress);
     };
   }

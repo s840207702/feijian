@@ -7,8 +7,10 @@ import 'package:feijian_core/feijian_core.dart' show findIccProfile, iccIsDispla
 import 'package:path/path.dart' as p;
 
 import 'binaries.dart';
+import 'child_guard.dart';
 import 'keyframes.dart';
 import 'media_executor.dart';
+import 'probe_problem.dart';
 import 'progress_parser.dart';
 import 'windows_args.dart';
 
@@ -42,6 +44,7 @@ class ProcessMediaExecutor implements MediaExecutor, KeyframeReader, FrameStream
 
   Future<ProcessResult> _runWithTimeout(String exe, List<String> args, Duration timeout) async {
     final process = await Process.start(exe, args);
+    endWithApp(process);
     final out = process.stdout.transform(_utf8.decoder).join();
     final err = process.stderr.transform(_utf8.decoder).join();
     final code = await process.exitCode.timeout(
@@ -67,7 +70,7 @@ class ProcessMediaExecutor implements MediaExecutor, KeyframeReader, FrameStream
       path,
     ], probeTimeout);
     if (result.exitCode != 0) {
-      throw ProcessException(binaries.ffprobe, [path], (result.stderr as String).trim(), result.exitCode);
+      throw ProbeFailedException(binaries.ffprobe, [path], (result.stderr as String).trim(), result.exitCode);
     }
     final json = jsonDecode(result.stdout as String) as Map<String, dynamic>;
     final streams = (json['streams'] as List? ?? const []).cast<Map<String, dynamic>>();
@@ -202,7 +205,7 @@ class ProcessMediaExecutor implements MediaExecutor, KeyframeReader, FrameStream
       path,
     ], probeTimeout);
     if (result.exitCode != 0) {
-      throw ProcessException(binaries.ffprobe, [path], (result.stderr as String).trim(), result.exitCode);
+      throw ProbeFailedException(binaries.ffprobe, [path], (result.stderr as String).trim(), result.exitCode);
     }
     final json = jsonDecode(result.stdout as String) as Map<String, dynamic>;
     final streams = (json['streams'] as List? ?? const [])
@@ -287,7 +290,7 @@ class ProcessMediaExecutor implements MediaExecutor, KeyframeReader, FrameStream
 
   @override
   Future<Keyframes> keyframes(String path) async {
-    final result = await Process.run(
+    final result = await runWithApp(
       binaries.ffprobe,
       keyframeProbeArgs(path),
       stdoutEncoding: _utf8,
@@ -311,7 +314,8 @@ class ProcessMediaExecutor implements MediaExecutor, KeyframeReader, FrameStream
       return const RunResult(exitCode: -1, cancelled: true, log: '');
     }
     final fixed = aacHangs() ? avoidAacHang(args) : args;
-    final filter = Platform.isWindows ? oversizedFilterIndex(fixed) : null;
+    // Windows 一条命令最多三万来字；macOS 大一些（1 MB），去停顿的段数很多（两小时的录音）时也会超（5.54.6）。
+    final filter = oversizedFilterIndex(fixed, limit: Platform.isWindows ? kWindowsCommandLimit : 200000);
     if (filter == null) return _run(fixed, totalDuration, onProgress, onLog, cancel);
     // 滤镜太长，一条命令放不下：写进临时文件让 ffmpeg 自己读。
     final temp = await Directory.systemTemp.createTemp('feijian_filter_');
@@ -349,6 +353,7 @@ class ProcessMediaExecutor implements MediaExecutor, KeyframeReader, FrameStream
       'pipe:1',
       ...args,
     ]);
+    endWithApp(process);
 
     var cancelled = false;
     cancel?.onCancel(() {
@@ -396,6 +401,7 @@ class ProcessMediaExecutor implements MediaExecutor, KeyframeReader, FrameStream
       'rawvideo',
       'pipe:1',
     ]);
+    endWithApp(process);
     var cancelled = false;
     cancel?.onCancel(() {
       cancelled = true;

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:feijian_engine/feijian_engine.dart' show endWithApp;
+import 'package:feijian_online/feijian_online.dart' show CliProcesses;
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +16,8 @@ import 'src/services/engine_service.dart';
 import 'src/shell/update_ui.dart';
 
 Future<void> main(List<String> args) async {
+  // 出方案、出图的 Codex / Claude Code / Gemini：非剪闪退、被强制结束时也一起结束（Windows）。
+  CliProcesses.onStart = endWithApp;
   if (isAgentLaunch(args)) return runAgent(args);
   WidgetsFlutterBinding.ensureInitialized();
   // macOS 版走 Developer ID + DMG 分发，已关闭 App Sandbox，跳过 file_picker 的沙盒权限检查。

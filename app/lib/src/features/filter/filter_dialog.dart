@@ -11,22 +11,30 @@ import '../../widgets/drop_sheet.dart';
 import '../../widgets/fj_widgets.dart';
 import '../convert/output_place.dart';
 import 'filter_controller.dart';
+import 'line_list_dialog.dart';
+
+/// 面板上选的做法：[mode] 为 null 是只换补录、不剪停顿。
+typedef FilterChoice = ({FilterMode? mode});
 
 /// 过滤：找完停顿后的面板（5.34.0，和转换、觅音同一套）。
 ///
 /// 三个模式的大按钮上直接写剪完多长、少了多少，点一下就开始；上次用的标出来；
 /// 这个模式下几乎没有停顿的不能点。一批里有剪不了的（分不出停顿、没有声音、读不了）写在下面，会跳过。
-/// 底下是和转换、觅音共用的“存到哪”。返回选的模式；关掉面板时为 null。
+/// 底下是和转换、觅音共用的“存到哪”。返回选的做法；关掉面板时为 null。
 ///
 /// 三个按钮下面是“去口误”（5.52.0）：打开就在本机听一遍，找出说错重来的地方，三个按钮上的时长跟着变；
 /// 点“看看”能一处一处看，不想剪的关掉。开没开会记住，下次拖进来接着听。
-Future<FilterMode?> showFilterDialog(
+///
+/// “补录”（5.53.0）：选一句重录、或者在两句之间插一句。补过以后点模式就一起换进去；不想剪停顿的点“只换补录”。
+///
+/// 分不出停顿的（一直在说话、背景声太大，5.55.0）照样打开面板：三个模式灰掉、写“分不出停顿”，去口误不显示，只能补录。
+Future<FilterChoice?> showFilterDialog(
   BuildContext context,
   FilterScan scan, {
   required FilterController controller,
   FilterMode? last,
 }) {
-  return showFjDialog<FilterMode>(
+  return showFjDialog<FilterChoice>(
     context,
     builder: (context) => _FilterSheet(scan, controller: controller, last: last),
   );
@@ -65,7 +73,8 @@ class _FilterSheetState extends State<_FilterSheet> {
   @override
   void initState() {
     super.initState();
-    _scan.dropRetakes = FilterController.retakesOn && AsrModels.instance.ready;
+    // 全都分不出停顿时剪不了，口误也就不找了。
+    _scan.dropRetakes = FilterController.retakesOn && AsrModels.instance.ready && !_scan.onlyPatch;
     // 等面板打开的动画走完再听，不然动画会卡。
     if (_scan.dropRetakes && !_scan.listened) Timer(const Duration(milliseconds: 220), _listen);
   }
@@ -126,6 +135,7 @@ class _FilterSheetState extends State<_FilterSheet> {
       _ when found => cut == count ? '找到 $count 处，剪掉前一遍' : '找到 $count 处，剪 $cut 处',
       _ => '说错重来的，只留最后一遍',
     };
+    if (_scan.onlyPatch) return FjOptionGroup(children: [_patches()]);
     return FjOptionGroup(
       key: const ValueKey('filter-retakes'),
       children: [
@@ -144,8 +154,42 @@ class _FilterSheetState extends State<_FilterSheet> {
             ],
           ),
         ),
+        _patches(),
       ],
     );
+  }
+
+  /// 补录那一行：选一句重录，或者在两句之间插一句。
+  Widget _patches() {
+    final count = _scan.patchCount;
+    return FjOptionRow(
+      icon: Icons.mic_none_rounded,
+      title: '补录',
+      hint: count == 0
+          ? '哪句说错、漏了，重新录一遍'
+          : _scan.onlyPatch
+          ? '补了 $count 句'
+          : '补了 $count 句，选模式时一起换进去',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FjRowButton(key: const ValueKey('filter-patch'), label: count == 0 ? '选一句' : '看看', onTap: _showLines),
+          if (count > 0) ...[
+            const SizedBox(width: 8),
+            FjRowButton(
+              key: const ValueKey('filter-patch-only'),
+              label: '只换补录',
+              onTap: () => Navigator.pop(context, (mode: null)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showLines() async {
+    await showLineListDialog(context, _scan, controller: _controller);
+    if (mounted) setState(() {});
   }
 
   Future<void> _showRetakes() async {
@@ -183,7 +227,7 @@ class _FilterSheetState extends State<_FilterSheet> {
   Widget _tile(FilterMode m) {
     final waiting = _scan.dropRetakes && !_scan.listened;
     final worth = _scan.worth(m);
-    final result = _scan.result(m);
+    final result = _scan.result(m), before = _scan.before(m);
     final (usage, gaps) = switch (m) {
       FilterMode.steady => ('网课、教学', 1),
       FilterMode.refined => ('访谈、vlog', 2),
@@ -202,6 +246,8 @@ class _FilterSheetState extends State<_FilterSheet> {
             ? '正在听…'
             : worth
             ? null
+            : _scan.onlyPatch
+            ? FilterItem.unclearShort
             : '几乎没有停顿',
         extra: Padding(
           padding: const EdgeInsets.only(top: 8),
@@ -217,31 +263,40 @@ class _FilterSheetState extends State<_FilterSheet> {
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
-              Text('少 ${filterLess(_scan.duration, result)}', style: FjType.caption),
+              Text(
+                result > before ? '多 ${filterLess(result, before)}' : '少 ${filterLess(before, result)}',
+                style: FjType.caption,
+              ),
             ],
           ),
         ),
-        onTap: () => Navigator.pop(context, m),
+        onTap: () => Navigator.pop(context, (mode: m)),
       ),
     );
   }
 
-  /// 一批里剪不了的：最多写两个名字。
+  /// 一批里剪不了的、分不出停顿的：各最多写两个名字。
   Widget? _warning() {
-    final bad = _scan.problems;
-    if (bad.isEmpty) return null;
-    final names = bad.take(2).map((f) => '“${p.basename(f.label)}”${f.problemShort}').join('、');
-    final more = bad.length > 2 ? '等 ${bad.length} 个' : '';
-    final tip = bad.any((f) => f.unclear) ? '\n背景声太大的，可以先到觅音降噪再拖进来。' : '';
+    String names(List<FilterItem> list, String Function(FilterItem) what) {
+      final named = list.take(2).map((f) => '“${p.basename(f.label)}”${what(f)}').join('、');
+      return list.length > 2 ? '$named等 ${list.length} 个' : named;
+    }
+
+    final bad = _scan.problems, unclear = _scan.noPauses;
+    final text = [
+      if (bad.isNotEmpty) '${names(bad, (f) => f.problemShort ?? '')}，会跳过。',
+      if (_scan.onlyPatch)
+        '分不出停顿：一直在说话，或者背景声太大。补录照样能用；想剪停顿，有底噪的可以先到觅音降噪再拖进来。'
+      else if (unclear.isNotEmpty)
+        '${names(unclear, (_) => FilterItem.unclearShort)}，不剪停顿：补录了就只换补录，没补就跳过。背景声太大的，可以先到觅音降噪。',
+    ];
+    if (text.isEmpty) return null;
     return Container(
       key: const ValueKey('filter-warning'),
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(color: const Color(0xFFFFF8EC), borderRadius: BorderRadius.circular(10)),
-      child: Text(
-        '$names$more，会跳过。$tip',
-        style: const TextStyle(fontSize: 13.5, height: 1.5, color: Color(0xFFB26A00)),
-      ),
+      child: Text(text.join('\n'), style: const TextStyle(fontSize: 13.5, height: 1.5, color: Color(0xFFB26A00))),
     );
   }
 
