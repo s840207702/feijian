@@ -6,12 +6,26 @@
 
 [简体中文](README.md) · **English**
 
-**Prep your footage and check the final cut on macOS and Windows.**
+**Local video tools for macOS and Windows, with a built-in MCP server for Codex.**
 
 Trim pauses, sync cameras by sound, and catch black frames before you publish.<br>
-Drop in a clip or a whole folder. Feijian processes your media on your computer.
+Drop files into the app or ask Codex to run the same tools on your computer.
+
+[![downloads](https://img.shields.io/github/downloads/s840207702/feijian/total?label=downloads&color=6200EE)](https://github.com/s840207702/feijian/releases)
 
 [Download](#download) · [Try it](#try-it) · [All 12 tools](#all-12-tools) · [MCP and CLI](#mcp-and-cli) · [Build from source](#build-from-source)
+
+</div>
+
+## Try it with Codex
+
+Before trimming an interview, compare how much time each preset would save. [Connect Feijian to Codex](#mcp-and-cli), start a new chat and replace the path below with your own.
+
+> Use Feijian to preview all three pause-trimming presets on `/Users/me/Movies/interview.mp4`. Compare the resulting durations and wait for me to choose before exporting.
+
+Feijian’s `trim_pauses` tool runs locally with `preview: true`. For example, on a 3.0-second test clip, it reported **1.1 s** for Gentle (稳健), **1.2 s** for Balanced (精炼) and **1.0 s** for Tight (紧凑). The preview creates no video files.
+
+<div align="center">
 
 <img src="docs/演示.webp" width="100%" alt="Feijian frames a screenshot, trims pauses from a recording and organizes a folder of files.">
 
@@ -108,10 +122,6 @@ claude mcp add --scope user feijian -- /Applications/feijian.app/Contents/MacOS/
 ```
 
 On Windows, replace the executable path with the full path to your extracted app, for example `"D:\Feijian\feijian.exe"`. For other MCP clients, set the executable as the command and pass `--mcp` as its argument.
-
-Start a new conversation and try this with the full path to your clip.
-
-> Use Feijian to compare the three pause-trimming presets on my recording. Show me how much time each would cut. Wait for me to choose before exporting.
 
 You can also preview the same operation directly from a macOS terminal. Replace the sample path with an absolute file path. The preview writes no edited clip.
 

@@ -12,6 +12,7 @@
 全在你自己的电脑上处理，素材不上传。
 
 [![最新版](https://img.shields.io/github/v/release/s840207702/feijian?label=%E6%9C%80%E6%96%B0%E7%89%88&color=6200EE)](https://github.com/s840207702/feijian/releases/latest)
+[![累计下载](https://img.shields.io/github/downloads/s840207702/feijian/total?label=%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD&color=6200EE)](https://github.com/s840207702/feijian/releases)
 [![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-macOS%20%7C%20Windows-6200EE)](#下载)
 [![许可证](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-GPL--3.0-6200EE)](LICENSE)
 
