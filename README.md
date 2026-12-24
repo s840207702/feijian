@@ -4,6 +4,8 @@
 
 # 非丨剪
 
+**简体中文** · [English](README.en.md)
+
 **剪辑以外的活，交给非剪。**
 
 去停顿、对机位、配字幕、加水印、理素材，把文件拖进来就开始。<br>
@@ -203,7 +205,3 @@ tools/             准备 ffmpeg、打包、发版
 代码按 [GPL-3.0](LICENSE) 开源：可以用、可以改、可以再发布；改过再发布的，也要按 GPL-3.0 公开源码。
 
 “非丨剪”的名字、软件图标和小人形象不在许可范围内，改版再发布请换成你自己的。抖音、视频号、微信、B 站、小红书的图标属于各自的公司。
-
----
-
-<sub>**English:** Feijian (非丨剪) is an open-source desktop toolbox for video creators on macOS and Windows: silence removal, multi-cam sync, offline subtitles, watermarks, device frames, 3D camera moves for screenshots, file tidying and pre-publish checks. Everything runs locally. The interface is in Chinese only.</sub>
