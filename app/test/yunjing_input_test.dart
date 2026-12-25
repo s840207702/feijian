@@ -135,6 +135,46 @@ void main() {
     expect(Directory(p.join(tmp.path, 'work')).listSync().where((f) => f.path.endsWith('.png')), isEmpty);
   });
 
+  // Windows 版缩图后颜色顺序变了没转回来：长边超过 4096 的成片、超过 1600 的竖拍预览红蓝对调（用户反馈）。
+  for (final (name, ext, w, h, turned) in [
+    ('刚好 4096，不用缩', 'jpg', 4096, 2730, false),
+    ('横拍大图', 'jpg', 6000, 4000, false),
+    ('横拍大图', 'png', 6000, 4000, false),
+    ('竖拍大图', 'jpg', 6000, 4000, true),
+    ('竖拍大图', 'png', 6000, 4000, true),
+    ('竖拍，只有预览要缩', 'jpg', 3000, 2000, true),
+  ]) {
+    test('颜色不变：$name（$ext，$w×$h）', () async {
+      if (skip != null) return markTestSkipped(skip!);
+      void expectOrange(List<int> rgb, String where) {
+        for (final (i, v) in [220, 100, 20].indexed) {
+          expect(rgb[i], closeTo(v, 12), reason: '$where 的颜色是 $rgb');
+        }
+      }
+
+      final path = await make('照片.$ext', [
+        '-f', 'lavfi', '-i', 'color=0xDC6414:s=${w}x$h', '-frames:v', '1', '-q:v', '2', //
+      ]);
+      if (turned) {
+        final bytes = File(path).readAsBytesSync();
+        File(path).writeAsBytesSync(ext == 'png' ? _pngWithOrientation(bytes, 6) : _withOrientation(bytes, 6));
+      }
+      await c.load([path]);
+      expect(c.error, isNull);
+      final plan = c.preview!.plan;
+      expect((plan['width'], plan['height']), turned ? (h, w) : (w, h));
+      final s = c.still!, b = (await s.toByteData())!;
+      final mid = (s.height ~/ 2 * s.width + s.width ~/ 2) * 4;
+      expectOrange([for (var i = 0; i < 3; i++) b.getUint8(mid + i)], '取景器');
+
+      final film = (await c.shoot()).outputs.single;
+      final raw = await make('中间.rgb', [
+        '-ss', '1', '-i', film, '-frames:v', '1', '-vf', 'crop=2:2,format=rgb24', '-f', 'rawvideo', //
+      ]);
+      expectOrange(File(raw).readAsBytesSync(), '成片');
+    });
+  }
+
   for (final (name, order) in [('最前', 0), ('中间', 1), ('最后', 2)]) {
     test('坏图排在$name：好的照样能预览、出片，只说坏的那个', () async {
       if (skip != null) return markTestSkipped(skip!);

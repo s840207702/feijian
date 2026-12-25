@@ -196,22 +196,27 @@ Image loadImage(const std::string& path, int longest) {
       }
     }
   }
-  ComPtr<IWICFormatConverter> pre;
-  if (FAILED(f->CreateFormatConverter(&pre)) ||
-      FAILED(pre->Initialize(src.Get(), GUID_WICPixelFormat32bppPRGBA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) {
-    throw bad;
-  }
-  src = pre;
+  auto convert = [&](const WICPixelFormatGUID& to) {
+    ComPtr<IWICFormatConverter> c;
+    if (FAILED(f->CreateFormatConverter(&c)) ||
+        FAILED(c->Initialize(src.Get(), to, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) {
+      throw bad;
+    }
+    src = c;
+  };
   UINT w = 0, h = 0;
   src->GetSize(&w, &h);
   if (longest > 0 && std::max(w, h) > UINT(longest)) {
     const double k = double(longest) / std::max(w, h);
     w = std::max(1u, UINT(w * k));
     h = std::max(1u, UINT(h * k));
+    convert(GUID_WICPixelFormat32bppPBGRA);  // 预乘好再缩，透明边上不会混进杂色
     ComPtr<IWICBitmapScaler> sc;
     if (FAILED(f->CreateBitmapScaler(&sc)) || FAILED(sc->Initialize(src.Get(), w, h, WICBitmapInterpolationModeFant))) throw bad;
     src = sc;
   }
+  // 放在最后转：缩图出来的颜色顺序不一定和给它的一样（给 PRGBA 会出 BGRA），不转的话大图红蓝对调
+  convert(GUID_WICPixelFormat32bppPRGBA);
   if (!w || !h || uint64_t(w) * h > 400'000'000ull) throw bad;
   Image img;
   img.w = int(w);
