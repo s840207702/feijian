@@ -100,7 +100,8 @@ enum RecordPhase { idle, countdown, recording, paused }
 enum MicTrouble {
   denied('还没允许非剪用麦克风', '在系统设置里打开，回来就能录'),
   none('没有找到麦克风', '插上或连上以后会自动出现'),
-  failed('麦克风打不开', '可能正被别的软件占着，换一个试试');
+  failed('麦克风打不开', '可能正被别的软件占着，换一个试试'),
+  noMedia('这台电脑缺少“媒体功能”，录不了音', '在 Windows 设置的“可选功能”里装上媒体功能包，重启就能录');
 
   const MicTrouble(this.title, this.hint);
   final String title;
@@ -329,6 +330,8 @@ class RecordController extends ChangeNotifier {
       if (pick != null) unawaited(AppSettings.instance.setString(micKey, pick.id));
       trouble = null;
       _sub = stream.listen(_onAudio, onError: (_) => _lost(), onDone: _lost);
+    } on MediaFeatureMissing {
+      trouble = MicTrouble.noMedia;
     } catch (_) {
       trouble = MicTrouble.failed;
     } finally {

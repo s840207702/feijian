@@ -256,6 +256,19 @@ void main() {
     expect((await open(FakeMic(list: []))).trouble, MicTrouble.none);
   });
 
+  test('Windows 缺“媒体功能”：说清楚，录音键不起作用，关掉面板不出错', () async {
+    final mic = FakeMic()..noMedia = true;
+    final c = await open(mic);
+    expect(c.trouble, MicTrouble.noMedia);
+    await c.toggle();
+    expect(c.phase, RecordPhase.idle);
+    expect(mic.opened, isNull);
+    // 缺的文件和推迟加载的文件要对得上，漏一个就又会打不开。
+    final cmake = File('windows/CMakeLists.txt').readAsStringSync();
+    expect(cmake, contains('foreach(dll ${mediaFeatureDlls.join(' ')})'));
+    expect(mediaFeatureMissing(const ['没有这个文件.dll']), isTrue);
+  });
+
   test('爆音、太小在这条上标出来', () async {
     final mic = FakeMic();
     final c = await open(mic);

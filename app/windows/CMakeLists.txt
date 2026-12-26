@@ -57,6 +57,13 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# 非丨剪：录音插件要用 Windows 的“媒体功能”，Windows N 版和精简版系统没有它。照默认的链接方式，缺了整个软件都打不开；
+# 改成真录音时才加载，录音前由 lib/src/services/mic.dart 的 mediaFeatureMissing 先查（那边的文件名要和这里一致）。
+foreach(dll MF.dll MFPlat.DLL MFReadWrite.dll)
+  target_link_options(record_windows_plugin PRIVATE "/DELAYLOAD:${dll}")
+endforeach()
+target_link_libraries(record_windows_plugin PRIVATE delayimp.lib)
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

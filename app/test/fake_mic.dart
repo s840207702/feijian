@@ -15,6 +15,9 @@ class FakeMic implements Mic {
   /// 48kHz 单声道 16 位。
   Int16List? sound;
   bool allow;
+
+  /// 装作系统缺“媒体功能”。
+  bool noMedia = false;
   List<MicDevice> list;
   MicDevice? opened;
   int closed = 0;
@@ -41,7 +44,7 @@ class FakeMic implements Mic {
   }
 
   @override
-  Future<bool> allowed() async => allow;
+  Future<bool> allowed() async => noMedia ? throw const MediaFeatureMissing() : allow;
 
   @override
   Future<List<MicDevice>> devices() async => [...list];
