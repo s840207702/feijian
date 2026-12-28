@@ -26,6 +26,7 @@ for f in feijian ffmpeg ffprobe yunjing; do
   [ -x "$APP/Contents/MacOS/$f" ] || { echo "软件里缺 $f" >&2; exit 1; }
 done
 [ -s "$APP/Contents/Resources/Licenses/LICENSE.txt" ] || { echo "软件里缺许可证：加 --build 重新构建" >&2; exit 1; }
+[ -s "$APP/Contents/Resources/Licenses/licenses/ffmpeg-GPL-3.0.txt" ] || { echo "软件里缺 FFmpeg 的许可证：加 --build 重新构建" >&2; exit 1; }
 codesign --verify --deep --strict "$APP" || { echo "签名核对不过：重新构建" >&2; exit 1; }
 # 试更新流程的包连的是本机，不能当正式包发出去。
 if [ -z "$TEST" ] && ! grep -aq 'https://feige177.com/feijian/version.json' "$APP/Contents/Frameworks/App.framework/Versions/A/App"; then

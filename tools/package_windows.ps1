@@ -60,7 +60,7 @@ Copy-Item -Force (Join-Path $root 'third_party\第三方软件说明.md') (Join-
 
 双击 feijian.exe 打开。整个文件夹放在哪里都行，不用安装；不要只拷 feijian.exe 一个文件出去。
 
-代码按 GPL-3.0 开源：https://github.com/s840207702/feijian ，许可证全文见同目录的 LICENSE.txt。
+代码按 MIT 开源：https://github.com/s840207702/feijian ，许可证全文见同目录的 LICENSE.txt。
 用到的第三方软件、各自的许可证和源代码地址见 licenses 文件夹里的 THIRD-PARTY.txt，FFmpeg 的许可证见 FFmpeg-LICENSE.txt。
 "@ | Out-File -Encoding utf8 (Join-Path $stage '先看这里.txt')
 

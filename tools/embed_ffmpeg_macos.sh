@@ -26,7 +26,7 @@ for bin in ffmpeg ffprobe; do
 done
 echo "已内置 ffmpeg / ffprobe → $DEST"
 
-# 许可证随软件一起分发（GPL 要求带上全文）：.app/Contents/Resources/Licenses。
+# 许可证随软件一起分发（非剪自己是 MIT；FFmpeg 是 GPL，全文在 licenses/ffmpeg-GPL-3.0.txt，必须带上）：.app/Contents/Resources/Licenses。
 LICENSES="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Licenses"
 rm -rf "$LICENSES"
 mkdir -p "$LICENSES/licenses"

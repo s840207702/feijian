@@ -185,4 +185,4 @@ The public repository receives snapshots at release time. The maintainer tests c
 
 Feijian uses [FFmpeg](https://ffmpeg.org/), [Flutter](https://flutter.dev/), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and [PDFium](https://pdfium.googlesource.com/pdfium/). See [third-party notices](third_party/第三方软件说明.md) for the full list.
 
-The code is licensed under [GPL-3.0](LICENSE). The 非丨剪 name, app icon and mascot are excluded. Use your own branding when redistributing a modified build. Third-party logos belong to their respective owners.
+The code is licensed under [MIT](LICENSE). Versions up to and including 5.56.4 remain under GPL-3.0. The bundled FFmpeg is a separate program under its own GPL-3.0 license; see the [third-party notices](third_party/第三方软件说明.md) before redistributing the installers. The 非丨剪 name, app icon and mascot are excluded. Use your own branding when redistributing a modified build. Third-party logos belong to their respective owners.

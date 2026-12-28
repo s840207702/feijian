@@ -14,7 +14,7 @@
 [![最新版](https://img.shields.io/github/v/release/s840207702/feijian?label=%E6%9C%80%E6%96%B0%E7%89%88&color=6200EE)](https://github.com/s840207702/feijian/releases/latest)
 [![累计下载](https://img.shields.io/github/downloads/s840207702/feijian/total?label=%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD&color=6200EE)](https://github.com/s840207702/feijian/releases)
 [![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-macOS%20%7C%20Windows-6200EE)](#下载)
-[![许可证](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-GPL--3.0-6200EE)](LICENSE)
+[![许可证](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-6200EE)](LICENSE)
 
 [下载](#下载) · [能做什么](#能做什么) · [常见问题](#常见问题) · [自己编译](#自己编译) · [反馈和参与](#反馈和参与)
 
@@ -203,6 +203,8 @@ tools/             准备 ffmpeg、打包、发版
 
 ## 许可证
 
-代码按 [GPL-3.0](LICENSE) 开源：可以用、可以改、可以再发布；改过再发布的，也要按 GPL-3.0 公开源码。
+代码按 [MIT](LICENSE) 开源：可以用、可以改、可以再发布，也可以商用，保留版权声明和许可证就行。5.56.4 及更早的版本仍按 GPL-3.0。
+
+安装包里带的 FFmpeg 是单独的程序，按它自己的 GPL-3.0 授权；连同安装包再发布时，也要遵守它的许可证，见[第三方软件说明](third_party/第三方软件说明.md)。
 
 “非丨剪”的名字、软件图标和小人形象不在许可范围内，改版再发布请换成你自己的。抖音、视频号、微信、B 站、小红书的图标属于各自的公司。
