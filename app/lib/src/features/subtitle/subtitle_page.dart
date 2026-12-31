@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:feijian_core/feijian_core.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -190,12 +192,13 @@ class SubtitlePageState extends State<SubtitlePage> {
     '小贴士',
     tone: FjTone.info,
     subtitle: '先复制链接，再点“下载 / 提取文案”',
-    rows: const [
-      (Icons.input_rounded, '拖入文件', '本地视频/音频，自动识别并导出 SRT + TXT'),
-      (Icons.fact_check_outlined, '对稿', '把口播稿（txt / md）和视频一起拖进来，按稿子改识别错字'),
-      (Icons.spellcheck_rounded, '校对', '记下总是识别错的词；也可以让 AI 再找一遍错字'),
-      (Icons.notes_rounded, '提取文案', '识别剪贴板里的链接并提取文案，自动复制'),
-      (Icons.download_rounded, '下载', '识别剪贴板里的链接，下载到保存位置'),
+    rows: [
+      const (Icons.input_rounded, '拖入文件', '本地视频/音频，自动识别并导出 SRT + TXT'),
+      if (Platform.isMacOS) const (Icons.movie_edit, 'Final Cut', '打开开关，多出一份 .fcpxml，导进去就能改字、改样式'),
+      const (Icons.fact_check_outlined, '对稿', '把口播稿（txt / md）和视频一起拖进来，按稿子改识别错字'),
+      const (Icons.spellcheck_rounded, '校对', '记下总是识别错的词；也可以让 AI 再找一遍错字'),
+      const (Icons.notes_rounded, '提取文案', '识别剪贴板里的链接并提取文案，自动复制'),
+      const (Icons.download_rounded, '下载', '识别剪贴板里的链接，下载到保存位置'),
     ],
   );
 
@@ -245,7 +248,24 @@ class SubtitlePageState extends State<SubtitlePage> {
                 ),
               ),
               const SizedBox(height: 8),
-              const SizedBox(width: 450, height: 26, child: OutputPlaceRow(note: '识别、下载、提取文案都存这里')),
+              SizedBox(
+                width: 450,
+                height: 26,
+                child: Row(
+                  children: [
+                    const Expanded(child: OutputPlaceRow(note: '成品都存这里')),
+                    // Final Cut 只有 Mac 有，Windows 上不放这个开关。
+                    if (Platform.isMacOS) ...[
+                      const Text(
+                        'Final Cut 字幕',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: FjInk.body),
+                      ),
+                      const SizedBox(width: 8),
+                      FjToggle(value: c.finalCut, onChanged: c.setFinalCut),
+                    ],
+                  ],
+                ),
+              ),
               const SizedBox(height: 18),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,

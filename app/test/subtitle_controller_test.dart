@@ -23,7 +23,9 @@ class FakeExecutor implements MediaExecutor {
   Future<String?> version() async => 'fake';
 
   @override
-  Future<ProbeResult> probe(String path) async => const ProbeResult(duration: null, hasAudio: true, hasVideo: true);
+  Future<ProbeResult> probe(String path) async => result;
+
+  ProbeResult result = const ProbeResult(duration: null, hasAudio: true, hasVideo: true);
 
   @override
   Future<RunResult> run(
@@ -87,6 +89,38 @@ void main() {
     expect(AppProgress.current.value!.label, '100% - 处理完成');
     expect(Directory(p.join(tmp.path, 'temp')).listSync(), isEmpty, reason: '临时文件已清理');
     expect(c.recognizing, isFalse);
+  });
+
+  test('Final Cut 字幕：默认不出，打开后记住、多出一份跟着原片尺寸和帧率的 fcpxml', () async {
+    final video = File(p.join(tmp.path, '竖拍.mov'))..writeAsStringSync('v');
+    nextLines = () => const [SubtitleLine(0, 1, '大家好')];
+    // 手机竖拍：横屏编码 + 旋转 90°。
+    executor.result = const ProbeResult(
+      duration: Duration(seconds: 4),
+      hasAudio: true,
+      hasVideo: true,
+      width: 1920,
+      height: 1080,
+      rotation: 90,
+      frameRate: '30000/1001',
+    );
+    final off = await make().recognizeFile(video.path, out);
+    expect(off.fcpxmlPath, isNull);
+    expect(Directory(off.exportDir).listSync(), hasLength(2));
+
+    await make().setFinalCut(true);
+    final c = make();
+    expect(c.finalCut, isTrue, reason: '记住了');
+    final on = await c.recognizeFile(video.path, out);
+    expect(on.fcpxmlPath, p.join(on.exportDir, '竖拍.fcpxml'));
+    final xml = File(on.fcpxmlPath!).readAsStringSync();
+    expect(xml, contains('frameDuration="1001/30000s" width="1080" height="1920"'));
+    expect(xml, contains('>大家好</text-style>'));
+
+    // AI 调用时指定的只管这一次。
+    final once = SubtitleController(EngineService.withExecutor(executor), finalCutOnce: false);
+    expect(once.finalCut, isFalse);
+    expect(SubtitleController.savedFinalCut, isTrue);
   });
 
   test('对稿：口播稿交给识别，改了哪些写进对稿记录；用完清掉', () async {

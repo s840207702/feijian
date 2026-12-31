@@ -32,6 +32,7 @@ export 'src/montage/smart_montage.dart';
 export 'src/split/lossless.dart';
 export 'src/split/shot_detect.dart';
 export 'src/split/split.dart';
+export 'src/subtitle/fcpxml.dart';
 export 'src/subtitle/link_utils.dart';
 export 'src/subtitle/subtitle.dart';
 export 'src/versions.dart';

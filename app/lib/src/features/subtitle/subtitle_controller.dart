@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../services/app_progress.dart';
+import '../../services/app_settings.dart';
 import '../../services/asr/local_asr.dart';
 import '../../services/batch_watch.dart';
 import '../../services/engine_service.dart';
@@ -67,6 +68,7 @@ class SubtitleOutcome {
     required this.srtPath,
     required this.txtPath,
     required this.text,
+    this.fcpxmlPath,
     this.title,
     this.scriptFixes,
     this.scriptMismatch = false,
@@ -100,6 +102,9 @@ class SubtitleOutcome {
   final String exportDir;
   final String srtPath;
   final String txtPath;
+
+  /// Final Cut 字幕；没开的为 null。
+  final String? fcpxmlPath;
   final String text;
   final String? title;
 }
@@ -119,6 +124,7 @@ class SubtitleController extends ChangeNotifier {
     ProofreadSettings? proofread,
     ModelSettings? models,
     this.aiClient,
+    this.finalCutOnce,
   }) : _transcribe = transcribe ?? _localTranscribe,
        proofread = proofread ?? ProofreadSettings(),
        models = models ?? ModelSettings(),
@@ -140,6 +146,23 @@ class SubtitleController extends ChangeNotifier {
 
   /// 测试里替换 AI 校对用的模型。
   final Future<LlmClient> Function()? aiClient;
+
+  static const _finalCutKey = 'subtitle.fcpxml';
+
+  /// 软件里记住的“Final Cut 字幕”开关，默认关。
+  static bool get savedFinalCut => AppSettings.instance.getString(_finalCutKey) == '1';
+
+  /// AI 调用时直接指定，不改软件里记住的。
+  final bool? finalCutOnce;
+
+  /// 除了 SRT、TXT，再出一份 Final Cut Pro 能直接导入的字幕（.fcpxml）。
+  bool get finalCut => finalCutOnce ?? savedFinalCut;
+
+  Future<void> setFinalCut(bool on) async {
+    final saving = AppSettings.instance.setString(_finalCutKey, on ? '1' : '0');
+    _set(() {});
+    await saving;
+  }
 
   bool _recognizing = false;
   bool _downloading = false;
@@ -193,8 +216,8 @@ class SubtitleController extends ChangeNotifier {
     }
   }
 
-  /// 转成识别用的 PCM，返回路径和时长。先确认有声音（没有声音的视频以前只提示“预处理失败”）。
-  Future<(String, double)> _prepareAudio(MediaExecutor executor, String input, String workDir) async {
+  /// 转成识别用的 PCM，返回路径、时长和原片信息。先确认有声音（没有声音的视频以前只提示“预处理失败”）。
+  Future<(String, double, ProbeResult)> _prepareAudio(MediaExecutor executor, String input, String workDir) async {
     final ProbeResult probe;
     try {
       probe = await executor.probe(input);
@@ -208,7 +231,7 @@ class SubtitleController extends ChangeNotifier {
       throw Exception('音频预处理失败: ${pre.log.split('\n').where((l) => l.trim().isNotEmpty).lastOrNull ?? ''}');
     }
     final seconds = File(pcm).lengthSync() / 2 / 16000;
-    return (pcm, math.max(seconds, (probe.duration?.inMilliseconds ?? 0) / 1000));
+    return (pcm, math.max(seconds, (probe.duration?.inMilliseconds ?? 0) / 1000), probe);
   }
 
   /// 识别，进度条从 [from] 走到 [to]。[script] 是口播稿，[onAligned] 收到对稿结果。
@@ -309,6 +332,7 @@ class SubtitleController extends ChangeNotifier {
       exportDir: o.exportDir,
       srtPath: o.srtPath,
       txtPath: o.txtPath,
+      fcpxmlPath: o.fcpxmlPath,
       text: o.text,
       title: o.title,
       scriptFixes: f.script?.length,
@@ -349,7 +373,7 @@ class SubtitleController extends ChangeNotifier {
     Directory? temp;
     try {
       temp = await _tempRoot.createTemp('asr_temp_');
-      final (pcm, duration) = await _prepareAudio(executor, filePath, temp.path);
+      final (pcm, duration, probe) = await _prepareAudio(executor, filePath, temp.path);
       final used = script;
       final (lines, fixes) = await _recognizeAndProofread(
         pcm,
@@ -360,7 +384,10 @@ class SubtitleController extends ChangeNotifier {
         script: used,
       );
       AppProgress.set(85, '正在生成字幕文件...');
-      final outcome = await _withFixes(await _save(lines, outputRoot, p.basenameWithoutExtension(filePath)), fixes);
+      final outcome = await _withFixes(
+        await _save(lines, outputRoot, p.basenameWithoutExtension(filePath), probe: probe, duration: duration),
+        fixes,
+      );
       // 用过的稿子清掉：下一条视频是另一份稿子。
       if (used != null) script = null;
       AppProgress.set(100, _doneLabel(outcome));
@@ -418,13 +445,13 @@ class SubtitleController extends ChangeNotifier {
       final title = (result.title?.isNotEmpty ?? false) ? result.title! : p.basenameWithoutExtension(media);
 
       AppProgress.set(45, '正在提取音频...');
-      final (pcm, duration) = await _prepareAudio(executor, media, work.path);
+      final (pcm, duration, probe) = await _prepareAudio(executor, media, work.path);
 
       final (lines, fixes) = await _recognizeAndProofread(pcm, duration, 55, 88, '正在识别文案（本机）...');
 
       AppProgress.set(88, '正在保存结果...');
       final outcome = await _withFixes(
-        await _save(lines, outputRoot, subtitleTitleFileName(title), title: title),
+        await _save(lines, outputRoot, subtitleTitleFileName(title), title: title, probe: probe, duration: duration),
         fixes,
       );
       AppProgress.set(100, _doneLabel(outcome));
@@ -438,9 +465,16 @@ class SubtitleController extends ChangeNotifier {
     }
   }
 
-  /// 保存 SRT 和 TXT。导出文件夹每次独占一个（同一秒导出两次时加 `_2`，不会覆盖上一次的同名字幕）；
-  /// 两个文件都先写临时文件，都写好了才改名。
-  Future<SubtitleOutcome> _save(List<SubtitleLine> lines, String outputRoot, String baseName, {String? title}) async {
+  /// 保存 SRT 和 TXT，开了“Final Cut 字幕”再存一份 FCPXML（画面大小、帧率跟原片 [probe]）。导出文件夹每次独占一个（同一秒导出两次时加 `_2`，不会覆盖上一次的同名字幕）；
+  /// 几个文件都先写临时文件，都写好了才改名。
+  Future<SubtitleOutcome> _save(
+    List<SubtitleLine> lines,
+    String outputRoot,
+    String baseName, {
+    required ProbeResult probe,
+    required double duration,
+    String? title,
+  }) async {
     final exportDir = await createUniqueFolder(p.join(outputRoot, subtitleExportFolderName(_now())));
     final text = buildTxt(lines);
     final made = MadeFiles();
@@ -451,15 +485,36 @@ class SubtitleController extends ChangeNotifier {
     }
 
     final String srt, txt;
+    String? fcpxml;
     try {
       srt = await save('$baseName.srt', buildSrt(lines));
       txt = await save('$baseName.txt', text);
+      if (finalCut) {
+        fcpxml = await save(
+          '$baseName.fcpxml',
+          buildFcpxml(
+            lines,
+            title: baseName,
+            duration: duration,
+            width: probe.displayWidth,
+            height: probe.displayHeight,
+            rate: FcpFrameRate.of(probe.frameRate),
+          ),
+        );
+      }
     } catch (_) {
       await made.deleteAll();
       await removeIfEmpty(exportDir);
       rethrow;
     }
-    return SubtitleOutcome(exportDir: exportDir, srtPath: srt, txtPath: txt, text: text, title: title);
+    return SubtitleOutcome(
+      exportDir: exportDir,
+      srtPath: srt,
+      txtPath: txt,
+      fcpxmlPath: fcpxml,
+      text: text,
+      title: title,
+    );
   }
 
   @override

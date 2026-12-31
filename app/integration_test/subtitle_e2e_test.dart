@@ -10,6 +10,7 @@ import 'package:feijian/src/services/asr/asr_models.dart';
 import 'package:feijian/src/services/desktop_paths.dart';
 import 'package:feijian/src/services/desktop_window.dart';
 import 'package:feijian/src/services/engine_service.dart';
+import 'package:feijian/src/widgets/fj_widgets.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -84,6 +85,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('提取文案'), findsOneWidget);
     await shot('subtitle_1_idle');
+    // Final Cut 字幕：默认关，点开后多出一份 .fcpxml（只有 Mac 有这个开关）。
+    if (Platform.isMacOS) {
+      await tester.tap(find.byType(FjToggle));
+      await tester.pumpAndSettle();
+      await shot('subtitle_1b_final_cut');
+    }
 
     final page = tester.state<SubtitlePageState>(find.byType(SubtitlePage));
     final pending = page.debugRecognize(m4a);
@@ -105,6 +112,11 @@ void main() {
     print('识别结果：$txt');
     expect(srt, startsWith('1\n00:00:0'));
     expect(srt, contains(' --> '));
+    if (Platform.isMacOS) {
+      final xml = File(p.join(exportDir.path, '非剪语音.fcpxml')).readAsStringSync();
+      expect(xml, contains('width="1920" height="1080"'), reason: '纯音频按横屏 1080');
+      expect('<title '.allMatches(xml).length, ' --> '.allMatches(srt).length);
+    }
     expect(txt, contains('字幕'));
 
     await tester.tap(find.text('小贴士'));

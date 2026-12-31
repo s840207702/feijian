@@ -75,7 +75,7 @@ Feijian saves a separate cut. In the example below, an 8.3-second recording beco
 | 混剪 | Assemble montages | Multiple edits from a folder of clips. |
 | 过滤 | Trim speech | A tighter cut with optional retake removal or a replacement line you record. |
 | 机位 | Sync cameras | Separate files aligned by their audio. |
-| 字幕 | Transcribe speech | SRT captions and a TXT transcript, with optional corrections against a script. |
+| 字幕 | Transcribe speech | SRT captions and a TXT transcript, with optional corrections against a script. On Mac, also an FCPXML that opens in Final Cut Pro as editable titles. |
 | 水印 | Add a watermark | Text or a logo in a fixed, tiled or random position. |
 | 加壳 | Frame a screen capture | A screenshot or recording inside a phone frame with a transparent background. |
 | 运镜 | Animate a screen capture | A video with 3D camera moves that draw attention to details. |

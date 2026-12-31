@@ -857,6 +857,7 @@ class AgentTools {
       'url': AgentParam.text('视频链接（和 paths 二选一），整段分享文字也行'),
       'link_action': AgentParam.pick(const ['提取文案', '下载视频'], '给链接时做什么，默认“提取文案”'),
       'script': AgentParam.text('口播稿文件（txt、md）的完整路径，只在处理一个文件时有用'),
+      'final_cut': AgentParam.flag('再出一份 Final Cut Pro 能直接导入的字幕（.fcpxml，每句都能改字、改样式），默认照软件里的开关'),
       'output_dir': _output,
     },
     online: true,
@@ -867,7 +868,11 @@ class AgentTools {
       final download = a.pick('link_action') == '下载视频';
       if (url == null || !download) _needAsr();
       final dir = a.outputDir(_base);
-      final c = SubtitleController(engine, proofread: _WordsOnly());
+      final c = SubtitleController(
+        engine,
+        proofread: _WordsOnly(),
+        finalCutOnce: a.flag('final_cut', or: SubtitleController.savedFinalCut),
+      );
       try {
         if (url != null && download) {
           final r = await c.downloadLink(url, dir);
@@ -903,7 +908,7 @@ class AgentTools {
         return AgentResult(
           '识别好 ${done.length} 个。',
           outputs: [
-            for (final o in done) ...[o.srtPath, o.txtPath],
+            for (final o in done) ...[o.srtPath, o.txtPath, ?o.fcpxmlPath],
           ],
           failed: failed,
           notes: [
